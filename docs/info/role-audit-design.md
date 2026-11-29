@@ -237,3 +237,18 @@ role waiting for an event — the wait is ENDED instead), `held_elsewhere`. A Me
 answers the off refusal). **NOT verified:** anything against Discord (a real member cache, `guild.chunked` on the
 live gateway, a real `remove_roles` with several roles, the 25-option select and button rows as the client draws
 them), the mock's page (no page reads these keys yet), modal limits (there is no modal).
+
+## Part 2 — owner additions after part 1 was dispatched (Sun 2026-11-29 09:4x Phoenix)
+
+Verbatim: *"Set member role in the settings, also give me a /command in the audit that post the rules. / When the
+list is greater than 25 people we should encourage them to head to the website to finish the audit since the discord
+user experience might be annoying"* and, of the rules post: *"The rules can only be editable on the site if the audit
+will follow them which it won't. Make the list unable to be edited or that'll be annoying when they desync"*.
+
+| # | What | Detail |
+|---|---|---|
+| A | The audit's two role keys are SET, not blank | a one-time seed per guild at boot: when `role_audit_member_role_ids` was never stored, copy `marathon_member_role_ids` into it; when `role_audit_skip_role_ids` was never stored, copy `marathon_optout_role_ids` into it. Skip key FIRST, both before the cog's first run. A stored value (even blank) is never overwritten; record that the seed ran so a later deliberate blank is not re-seeded. After the seed the keys are independent. Live those hold Member and Staff |
+| B | A slash command of the audit that posts the rules | staff gate; posts in the channel it is run in. ⚠️ **The text is NOT a settings key** — a deliberate, owner-ordered exception to the every-word-is-editable rule. It is BUILT from what the audit does at that moment: the member roles and skipped roles by name, the daily hour, whether a DM is sent, Keep, Revert, the staff confirm. No rule sentence may state something the code does not do; a test ties each sentence to the setting or behaviour it describes |
+| C | A long list sends staff to the site | when the list is longer than `role_audit_site_nudge_over` (int, default 25) the Discord panel says so and carries a LINK button to the audit on the site. The words are settings keys. The panel still works |
+| D | `marathon_role_id` is REMOVABLE | part 1 excluded it because this doc wrongly named it as bot-re-applied; it is a member-pressed button role. Q1 is every role. It comes off through its owning path if it has one. `golive_live_role_id` and `birthday_role_id` stay excluded |
+| E | API + site | staff-gated routes for: the current/stored run, run again, remove checked, keep / stop keeping, the kept list, the removal history, revert. Site: real checkboxes, one row per person with the roles that come off and the ones that can't, *Remove all checked* with a confirm, *Keep*, the kept list, the history with *Revert*. Contract + mock + labels |
