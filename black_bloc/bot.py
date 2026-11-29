@@ -24,6 +24,7 @@ from .orphaned import mark as mark_orphaned
 from .posts_switch import apply as migrate_posts_switch
 from .prefix import no_prefix_commands
 from .presence import boot_presence, shutdown_presence
+from .role_audit_seed import apply as seed_role_audit
 from .runs_genre_format import apply as migrate_runs_genre_format
 from .selftest import on_boot as selftest_on_boot
 from .settings_store import SettingsStore
@@ -110,6 +111,7 @@ class BlackBlocBot(commands.Bot):
         await self._migrate_shadow_one_meaning()
         await self._migrate_one_optout()
         await self._migrate_runs_genre_format()
+        await self._seed_role_audit()
         install_rehearsal_home(self)
         self._apply_boot_presence()
         log.info("database ready at %s", self.settings.database_path)
@@ -159,6 +161,13 @@ class BlackBlocBot(commands.Bot):
             log.exception(
                 "runs genre format: the boot migration failed; genres keep their spelling"
             )
+
+    async def _seed_role_audit(self) -> None:
+        """Before the audit cog loads, so its first daily tick reads the seeded roles."""
+        try:
+            await seed_role_audit(self)
+        except Exception:
+            log.exception("role audit seed: the boot seed failed; the audit keeps its stored roles")
 
     def _apply_boot_presence(self) -> None:
         """setup_hook runs before IDENTIFY, so the stored sentence is the one Discord is sent."""
