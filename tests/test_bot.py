@@ -574,3 +574,36 @@ async def test_a_failed_runs_genre_format_migration_never_stops_the_boot(
 
     assert "runs genre format: the boot migration failed" in caplog.text
     await bot.close()
+
+
+async def test_the_role_audit_seed_runs_after_the_migrations_and_before_cogs(tmp_path, monkeypatch):
+    from black_bloc.config import load_settings
+
+    monkeypatch.delenv("DISCORD_TOKEN", raising=False)
+    bot = BlackBlocBot(
+        load_settings(_env_file=None, database_path=tmp_path / "boot.sqlite3", dev_guild_id=7)
+    )
+    await bot.db.connect()
+    await bot.store.load()
+    await bot.store.set(7, "marathon_member_role_ids", [11])
+
+    await bot._seed_role_audit()
+
+    assert bot.store.get(7, "role_audit_member_role_ids") == [11]
+    order = bot_module.BlackBlocBot.setup_hook.__code__.co_names
+    assert order.index("_migrate_runs_genre_format") < order.index("_seed_role_audit")
+    assert order.index("_seed_role_audit") < order.index("_load_cogs")
+    await bot.close()
+
+
+async def test_a_failed_role_audit_seed_never_stops_the_boot(settings, monkeypatch, caplog):
+    async def broken(_bot):
+        raise RuntimeError("disk")
+
+    monkeypatch.setattr(bot_module, "seed_role_audit", broken)
+    bot = BlackBlocBot(settings)
+
+    await bot._seed_role_audit()
+
+    assert "role audit seed: the boot seed failed" in caplog.text
+    await bot.close()

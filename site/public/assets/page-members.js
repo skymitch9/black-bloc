@@ -1,5 +1,6 @@
 import { api, listOf, send } from './api.js';
 import { start, tabHref } from './app.js';
+import { AUDIT_ANCHOR, roleAuditSection } from './role-audit-section.js';
 import {
   askReason,
   avatar,
@@ -29,6 +30,7 @@ const FILTERS = [
   ['new', 'New this week'],
   ['optouts', 'Opted out'],
   ['counted', 'Counted in'],
+  [AUDIT_ANCHOR, 'Role audit'],
 ];
 
 const OPTOUTS = 'optouts';
@@ -83,10 +85,15 @@ const COLUMNS = [
 ];
 const ROLES_SHOWN = 3;
 
+/** The audit's link from Discord lands on `members.html#audit`. */
+function hashFilter() {
+  return location.hash === `#${AUDIT_ANCHOR}` ? AUDIT_ANCHOR : null;
+}
+
 /** A Logs row links here by name, so the box starts filled in with what it asked for. */
 const asked = new URLSearchParams(location.search).get('q');
 
-const state = { page: 1, filter: 'all', query: (asked || '').trim().toLowerCase() };
+const state = { page: 1, filter: hashFilter() || 'all', query: (asked || '').trim().toLowerCase() };
 
 let refresh = () => {};
 
@@ -316,6 +323,8 @@ function countedOnly(payload) {
 function pickFilter(key) {
   state.filter = key;
   state.page = 1;
+  const hash = key === AUDIT_ANCHOR ? `#${AUDIT_ANCHOR}` : '';
+  if (location.hash !== hash) history.replaceState(null, '', `${location.pathname}${location.search}${hash}`);
   refresh();
 }
 
@@ -410,7 +419,16 @@ async function loadOptouts() {
   document.getElementById('dash').replaceChildren(statStrip(stats), shown);
 }
 
+async function loadAudit() {
+  const section = await roleAuditSection(() => refresh());
+  document.getElementById('dash').replaceChildren(
+    el('div', { class: 'card' }, [el('div', { class: 'card-head' }, [chipBar(FILTERS, state.filter, pickFilter)])]),
+    section,
+  );
+}
+
 async function load() {
+  if (state.filter === AUDIT_ANCHOR) return loadAudit();
   if (state.filter === OPTOUTS || state.filter === COUNTED) return loadOptouts();
   const query = new URLSearchParams({
     filter: state.filter,
@@ -427,3 +445,8 @@ async function load() {
 }
 
 refresh = start({ tab: 'members', load });
+
+window.addEventListener('hashchange', () => {
+  const wanted = hashFilter();
+  if (wanted && state.filter !== wanted) pickFilter(wanted);
+});

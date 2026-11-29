@@ -53,3 +53,49 @@ async def test_one_tick_runs_every_guild_and_the_loop_reports_its_health(bot):
     await cog.run_once(datetime(2026, 11, 29, 10, 5, tzinfo=UTC))
     assert len(bot.channels[900].sent) == 1
     assert cog.loop_health("elsewhere") == (None, None)
+
+
+class ClosedGuard:
+    def allows_channel(self, _channel_id):
+        return False
+
+    def refusal_message(self):
+        return "Test mode."
+
+
+async def rules_of(bot, interaction):
+    cog = RoleAudit(bot)
+    await cog.roleaudit.callback(cog, interaction, rules=True)
+    return interaction
+
+
+async def test_rules_posts_publicly_in_the_channel_and_opens_no_panel(bot):
+    interaction = await rules_of(bot, FakeInteraction(bot))
+    [posted] = interaction.response.messages
+    assert posted["content"].startswith("**Role audit rules**")
+    assert posted.get("ephemeral") is not True
+    assert posted["allowed_mentions"].everyone is False
+    assert interaction.edits == []
+
+
+async def test_rules_refuse_privately_while_the_member_role_is_unset(bot):
+    await bot.store.set(bot.guild.id, "role_audit_member_role_ids", [])
+    [said] = (await rules_of(bot, FakeInteraction(bot))).response.messages
+    assert said["ephemeral"] is True and "role_audit_member_role_ids" in said["content"]
+
+
+async def test_rules_refuse_privately_while_the_audit_is_off(bot):
+    await bot.store.set(bot.guild.id, "role_audit_mode", "off")
+    interaction = await rules_of(bot, FakeInteraction(bot))
+    assert "The role audit is off" in interaction.said[0]
+
+
+async def test_rules_are_staff_only(bot):
+    interaction = await rules_of(bot, FakeInteraction(bot, staff=False))
+    assert "staff only" in interaction.said[0]
+
+
+async def test_rules_honour_the_test_mode_guard(bot):
+    bot.guard = ClosedGuard()
+    interaction = await rules_of(bot, FakeInteraction(bot))
+    assert interaction.said == ["Test mode."]

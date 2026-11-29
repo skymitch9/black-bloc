@@ -12,6 +12,7 @@ from .role_audit import Person
 
 PANEL = "panel"
 DAILY = "daily"
+SITE = "site"
 RETURNED = "returned"
 
 
@@ -195,6 +196,16 @@ async def mark_returned(db: Any, removal_id: int, state: str) -> None:
     await db.conn.commit()
 
 
+async def history(db: Any, guild_id: int, limit: int = 50) -> list[Any]:
+    """Every confirm that took at least one role, newest first."""
+    cur = await db.conn.execute(
+        "SELECT * FROM role_audit_confirms WHERE guild_id = ? AND roles > 0 "
+        "ORDER BY id DESC LIMIT ?",
+        (int(guild_id), int(limit)),
+    )
+    return list(await cur.fetchall())
+
+
 def grants_of(row: Any) -> list[dict[str, Any]]:
     try:
         found = json.loads(row["grants"] or "[]")
@@ -284,6 +295,7 @@ __all__ = [
     "DAILY",
     "PANEL",
     "RETURNED",
+    "SITE",
     "add_announced",
     "add_confirm",
     "announced_ids",
@@ -294,6 +306,7 @@ __all__ = [
     "get_confirm",
     "get_run",
     "grants_of",
+    "history",
     "keep",
     "kept",
     "kept_ids",

@@ -604,6 +604,7 @@
       "raidtrain_reminder_minutes": 5,
       "raidtrain_slot_minutes": 15,
       "role_audit_hour": 0,
+      "role_audit_site_nudge_over": 0,
       "role_audit_stale_minutes": 1,
       "rolemenu_end_buffer_days": 0,
       "rolemenu_end_moved_minutes": 0,
@@ -751,6 +752,7 @@
       "raidtrain_reminder_minutes": 1440,
       "raidtrain_slot_minutes": 720,
       "role_audit_hour": 23,
+      "role_audit_site_nudge_over": 1000,
       "role_audit_stale_minutes": 1440,
       "rolemenu_end_buffer_days": 365,
       "rolemenu_end_moved_minutes": 10080,
@@ -13924,6 +13926,191 @@
           "line"
         ]
       }
+    },
+    {
+      "method": "GET",
+      "path": "/api/role-audit",
+      "read_by": [
+        "page-members.js role audit"
+      ],
+      "shape": "object",
+      "keys": [
+        "mode",
+        "refusal",
+        "run",
+        "people"
+      ],
+      "nested": {
+        "run": [
+          "id",
+          "ran_at",
+          "ran_by_name",
+          "source",
+          "stale",
+          "people",
+          "roles"
+        ]
+      },
+      "rows": {
+        "people": [
+          "user_id",
+          "name",
+          "here",
+          "avatar",
+          "remove",
+          "cant"
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/role-audit/kept",
+      "read_by": [
+        "page-members.js role audit"
+      ],
+      "shape": "list",
+      "keys": [
+        "user_id",
+        "name",
+        "here",
+        "avatar",
+        "reason",
+        "kept_by_name",
+        "kept_at"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/role-audit/history",
+      "read_by": [
+        "page-members.js role audit"
+      ],
+      "shape": "list",
+      "keys": [
+        "confirm_id",
+        "confirmed_by_name",
+        "confirmed_at",
+        "via",
+        "people",
+        "roles",
+        "reverted_at",
+        "reverted_by_name",
+        "removals"
+      ],
+      "rows": {
+        "removals": [
+          "user_id",
+          "name",
+          "role_id",
+          "role_name",
+          "how",
+          "returned"
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/role-audit/run",
+      "body": {},
+      "read_by": [
+        "page-members.js role audit Run again"
+      ],
+      "shape": "object",
+      "keys": [
+        "mode",
+        "refusal",
+        "run",
+        "people"
+      ],
+      "nested": {
+        "run": [
+          "id",
+          "ran_at",
+          "ran_by_name",
+          "source",
+          "stale",
+          "people",
+          "roles"
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/role-audit/remove",
+      "body": {
+        "run_id": "{role_audit_run_id}",
+        "user_ids": [
+          "{role_audit_member_id}"
+        ]
+      },
+      "read_by": [
+        "page-members.js role audit Remove all checked"
+      ],
+      "shape": "object",
+      "keys": [
+        "ok",
+        "message",
+        "confirm_id",
+        "people",
+        "roles"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/role-audit/keep",
+      "body": {
+        "user_ids": [
+          "{role_audit_member_id}"
+        ],
+        "reason": "contract check"
+      },
+      "read_by": [
+        "page-members.js role audit Keep"
+      ],
+      "shape": "object",
+      "keys": [
+        "ok",
+        "message",
+        "confirm_id",
+        "people",
+        "roles"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/role-audit/unkeep",
+      "body": {
+        "user_ids": [
+          "{role_audit_kept_id}"
+        ]
+      },
+      "read_by": [
+        "page-members.js role audit Stop keeping"
+      ],
+      "shape": "object",
+      "keys": [
+        "ok",
+        "message",
+        "confirm_id",
+        "people",
+        "roles"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/role-audit/history/{role_audit_confirm_id}/revert",
+      "body": {},
+      "read_by": [
+        "page-members.js role audit Revert"
+      ],
+      "shape": "object",
+      "keys": [
+        "ok",
+        "message",
+        "confirm_id",
+        "people",
+        "roles"
+      ]
     }
   ],
   "pages": [
@@ -14279,6 +14466,15 @@
     "web.sports.refresh",
     "web.role_menu.end_set",
     "web.role_menu.ended",
-    "web.role_menu.end_failed"
+    "web.role_menu.end_failed",
+    "web.role_audit.ran",
+    "web.role_audit.removed",
+    "web.role_audit.remove_failed",
+    "web.role_audit.would_remove",
+    "web.role_audit.kept",
+    "web.role_audit.unkept",
+    "web.role_audit.reverted",
+    "web.role_audit.revert_failed",
+    "web.role_audit.would_revert"
   ]
 }

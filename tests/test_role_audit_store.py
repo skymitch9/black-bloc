@@ -85,3 +85,15 @@ async def test_the_day_stamp_is_one_row_per_guild(db):
     await store.set_day(db, GUILD, "2026-11-29")
     await store.set_day(db, GUILD, "2026-11-30")
     assert await store.last_day(db, GUILD) == "2026-11-30"
+
+
+async def test_history_is_every_confirm_that_took_a_role_newest_first(db):
+    run_id = await store.save_run(db, GUILD, [listed(1, 10)])
+    took = await store.add_confirm(db, GUILD, run_id, by=5)
+    await store.set_counts(db, took, 1, 1)
+    await store.add_confirm(db, GUILD, run_id, by=5)
+    later = await store.add_confirm(db, GUILD, run_id, by=6)
+    await store.set_counts(db, later, 1, 2)
+    assert [row["id"] for row in await store.history(db, GUILD)] == [later, took]
+    assert [row["id"] for row in await store.history(db, GUILD, limit=1)] == [later]
+    assert await store.history(db, GUILD + 1) == []

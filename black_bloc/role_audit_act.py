@@ -19,7 +19,6 @@ from .actionlog import log_action
 from .golive import parse_ts
 from .logkinds import VIA_DISCORD, kind_via
 from .settings_store import (
-    MARATHON_ROLE_ID,
     ROLE_AUDIT_CHANNEL_KEY,
     ROLE_AUDIT_DEFAULTS,
     ROLE_AUDIT_DM_KEY,
@@ -35,7 +34,7 @@ ON = "on"
 OFF = "off"
 LOCKS_ATTR = "_role_audit_locks"
 NOTICE_LIMIT = 2000
-RE_APPLIED_KEYS: tuple[str, ...] = ("golive_live_role_id", "birthday_role_id", MARATHON_ROLE_ID)
+RE_APPLIED_KEYS: tuple[str, ...] = ("golive_live_role_id", "birthday_role_id")
 SKIP_WORDS = {
     ra.NOW_MEMBER: "role_audit_now_member_word",
     ra.KEPT: "role_audit_kept_word",
@@ -43,7 +42,11 @@ SKIP_WORDS = {
     ra.LEFT: "role_audit_left_word",
     ra.NOTHING_LEFT: "role_audit_nothing_left_word",
 }
-CANT_WORDS = {ra.MANAGED: "role_audit_managed_word", ra.ABOVE: "role_audit_above_word"}
+CANT_WORDS = {
+    ra.MANAGED: "role_audit_managed_word",
+    ra.ABOVE: "role_audit_above_word",
+    ra.RE_APPLIED: "role_audit_re_applied_word",
+}
 REFUSALS = {
     OFF: "role_audit_off_said",
     ra.NO_MEMBER_ROLE: "role_audit_no_member_said",
@@ -181,7 +184,9 @@ class Ran(NamedTuple):
     people: list[ra.Person]
 
 
-async def run(bot: Any, guild: Any, *, by: Any = None, source: str = store.PANEL) -> Ran:
+async def run(
+    bot: Any, guild: Any, *, by: Any = None, source: str = store.PANEL, via: str = VIA_DISCORD
+) -> Ran:
     """The dry run: the list is computed and STORED, so what is acted on is what was shown."""
     code = await refused(bot, guild)
     if code is not None:
@@ -191,13 +196,14 @@ async def run(bot: Any, guild: Any, *, by: Any = None, source: str = store.PANEL
     await log_action(
         bot,
         guild,
-        "role_audit.ran",
+        kind_via("role_audit.ran", via),
         actor=by,
         details={
             "run_id": run_id,
             "source": source,
             "people": len(listed),
             "roles": sum(len(one.removable) for one in listed),
+            "via": via,
         },
     )
     return Ran(run_id, None, listed)

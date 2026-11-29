@@ -132,6 +132,11 @@ const IDS = {
   marathon_id: '1',
   // Request #17: a role menu that ends with marathon 1 and holds an earlier end.
   held_menu: 'btb-2027',
+  // The role audit: the fresh run (2), a guest on it, the kept guest, and the confirm Revert can reach.
+  role_audit_run_id: '2',
+  role_audit_member_id: '700000000000000901',
+  role_audit_kept_id: '700000000000000904',
+  role_audit_confirm_id: '2',
   // §7: Runner is on the seed's timed list; Committee is a plain role that is not; Volunteers
   // is the seed's dated event and GDQx 2026 (3) a marathon no event follows yet.
   timed_role_id: '900000000000000013',
@@ -373,6 +378,9 @@ const GUARDED = [
   // §C9: the seed post points at #welcome, which is not the test channel, so Post it under
   // the guard writes post.would_post and sends nothing.
   ['POST', '/api/posts/{post_slug}/publish', {}],
+  // The role audit's two moves that change roles; Run again and Keep change none.
+  ['POST', '/api/role-audit/remove', { run_id: '2', user_ids: ['700000000000000901'] }],
+  ['POST', '/api/role-audit/history/{role_audit_confirm_id}/revert', {}],
 ];
 const UNGUARDED = [
   // A room action is place-gated (tempvoice.py:may_act_in), not blanket-refused: a room

@@ -9,7 +9,7 @@ import aiosqlite
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 111
+SCHEMA_VERSION = 112
 
 APPLICATION_FORMS_COLUMNS = """    id                INTEGER PRIMARY KEY AUTOINCREMENT,
     guild_id          INTEGER NOT NULL,
@@ -262,6 +262,12 @@ CREATE TABLE IF NOT EXISTS role_audit_days (
     guild_id INTEGER PRIMARY KEY,
     last_day TEXT    NOT NULL,
     ran_at   TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS role_audit_seeds (
+    guild_id  INTEGER PRIMARY KEY,
+    seeded_at TEXT    NOT NULL,
+    copied    TEXT
 );
 
 CREATE TABLE IF NOT EXISTS golive_links (
