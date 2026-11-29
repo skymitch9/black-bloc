@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
+from .logkinds import VIA_DISCORD
 from .role_audit import Person
 
 PANEL = "panel"
@@ -79,7 +80,7 @@ async def run_people(db: Any, run_id: Any) -> list[dict[str, Any]]:
 
 
 async def add_confirm(
-    db: Any, guild_id: int, run_id: int, *, by: Any = None, via: str = ""
+    db: Any, guild_id: int, run_id: int, *, by: Any = None, via: str = VIA_DISCORD
 ) -> int:
     cur = await db.conn.execute(
         "INSERT INTO role_audit_confirms(guild_id, run_id, confirmed_by, confirmed_at, via) "
