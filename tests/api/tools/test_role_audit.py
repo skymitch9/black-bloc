@@ -228,3 +228,16 @@ async def test_history_leaves_out_a_press_that_took_nothing(client, sign_in, web
     assert "skipped, now a member" in response.json()["message"]
     assert client.get("/api/role-audit/history").json() == []
     assert await store.history(web.db, wf.GUILD_ID) == []
+
+
+async def test_a_keep_reason_longer_than_the_box_is_refused_in_words(
+    client, sign_in, web, guild, wf
+):
+    await audited(web, guild, wf)
+    sign_in(client)
+
+    response = client.post("/api/role-audit/keep", json={"user_ids": ["21"], "reason": "x" * 301})
+
+    assert response.status_code == 400 and response.json()["error"] == "reason_too_long"
+    assert "301 characters" in response.json()["message"]
+    assert client.get("/api/role-audit/kept").json() == []

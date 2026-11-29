@@ -5683,7 +5683,8 @@ route('GET', '/api/guides/stale', (context) => {
 route('POST', '/api/guides/stale/all', async (context) => {
   requireStaff(context.session);
   const body = await context.body();
-  const reason = String(body.reason || '').trim().slice(0, 200) || null;
+  const reason = String(body.reason || '').trim() || null;
+  if (reason && reason.length > 300) throw new Refused(400, 'reason_too_long', `That reason is ${reason.length} characters and the audit keeps 300, so nobody was kept. Shorten it and press Keep again.`);
   const rows = state.guideMedia.filter((one) => !one.stale);
   for (const one of rows) {
     one.stale = true;
@@ -13603,7 +13604,8 @@ route('POST', '/api/role-audit/keep', async (context) => {
   const body = await context.body();
   const ids = auditIds(body);
   if (!ids.length) throw new Refused(400, 'nobody_ticked', auditWords('role_audit_nobody_said'));
-  const reason = String(body.reason || '').trim().slice(0, 200) || null;
+  const reason = String(body.reason || '').trim() || null;
+  if (reason && reason.length > 300) throw new Refused(400, 'reason_too_long', `That reason is ${reason.length} characters and the audit keeps 300, so nobody was kept. Shorten it and press Keep again.`);
   for (const id of ids) {
     if (!state.roleAudit.keeps.some((one) => one.user_id === id)) state.roleAudit.keeps.push({ user_id: id, reason, kept_by: STAFF.id, kept_at: now() });
   }

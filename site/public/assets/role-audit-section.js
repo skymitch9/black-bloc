@@ -66,6 +66,14 @@ function chips(rows, note) {
   })));
 }
 
+function cantList(rows) {
+  if (!rows.length) return el('span', { class: 'cell-quiet', text: '—' });
+  return el('div', {}, rows.map((one) => el('div', { class: 'cell-roles' }, [
+    roleChip(one.role_name, { color: one.color }),
+    el('span', { class: 'cell-quiet', text: one.why_said }),
+  ])));
+}
+
 function tableOf(columns, rows) {
   const head = el('tr', {}, columns.map((label) => el('th', { text: label })));
   return el('div', { class: 'table-scroll' }, [el('table', { class: 'log-table' }, [el('thead', {}, [head]), el('tbody', {}, rows)])]);
@@ -127,7 +135,19 @@ function listCard(current, say) {
       confirmLabel: 'Remove them',
     });
     if (!yes) return;
-    await after(say, () => thenRun(() => send('/api/role-audit/remove', 'POST', { run_id: ran.id, user_ids: chosen.map((row) => row.user_id) })), (found) => found?.message);
+    let stale = false;
+    const done = await after(say, async () => {
+      try {
+        return await thenRun(() => send('/api/role-audit/remove', 'POST', { run_id: ran.id, user_ids: chosen.map((row) => row.user_id) }));
+      } catch (error) {
+        stale = error.code === 'stale_run';
+        if (stale) await send('/api/role-audit/run', 'POST').catch(() => null);
+        throw error;
+      }
+    }, (found) => found?.message);
+    if (done.ok || !stale) return;
+    keepSaying(SAID, say);
+    await reload();
   }
 
   async function keepTicked() {
@@ -156,7 +176,7 @@ function listCard(current, say) {
     el('td', { 'data-label': 'Tick' }, [boxes[at]]),
     el('td', { 'data-label': COLUMNS[1] }, [memberCell(row)]),
     el('td', { class: 'wrap', 'data-label': COLUMNS[2] }, [chips(row.remove)]),
-    el('td', { class: 'wrap', 'data-label': COLUMNS[3] }, [chips(row.cant, (one) => one.why_said)]),
+    el('td', { class: 'wrap', 'data-label': COLUMNS[3] }, [cantList(row.cant)]),
   ]));
   const columns = [el('span', {}, [all]), ...COLUMNS.slice(1)];
   const headRow = el('tr', {}, columns.map((label) => el('th', {}, [label instanceof Node ? label : el('span', { text: label })])));

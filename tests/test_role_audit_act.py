@@ -415,3 +415,11 @@ async def test_revert_opens_no_second_grant_when_one_was_given_meanwhile(bot):
         "SELECT COUNT(*) AS n FROM role_grants WHERE removed_at IS NULL AND role_id = ?", (TIMED,)
     )
     assert (await cur.fetchone())["n"] == 1
+
+
+async def test_a_run_from_the_website_logs_once_under_the_web_head(bot):
+    FakeMember(bot.guild, 1, PRONOUN)
+    found = await act.run(bot, bot.guild, by=STAFF_ID, source=store.SITE, via="website")
+    assert (await store.get_run(bot.db, found.run_id))["source"] == "site"
+    [logged] = await rows(bot, "web.role_audit.ran")
+    assert logged["via"] == "website" and await rows(bot, "role_audit.ran") == []

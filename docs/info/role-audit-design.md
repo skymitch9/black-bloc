@@ -307,7 +307,7 @@ writes go through `writer_dependency` and pass `via=website` to the shared act, 
 | GET | `/api/role-audit/history` | per confirm that took anything, newest 50: confirm_id, run_id, confirmed_by(_name), confirmed_at, via, people, roles, reverted_at, reverted_by_name, `removals` [person, role, how, returned] |
 | POST | `/api/role-audit/run` | a new stored run (source `site`), answered as the GET |
 | POST | `/api/role-audit/remove` | `{run_id, user_ids}` → `remove_checked` → ok, message, confirm_id, people, roles |
-| POST | `/api/role-audit/keep` | `{user_ids, reason?}` (reason cut at 200) |
+| POST | `/api/role-audit/keep` | `{user_ids, reason?}` (a reason over 300 characters, the site box's size, is refused in words: 400 `reason_too_long`) |
 | POST | `/api/role-audit/unkeep` | `{user_ids}` |
 | POST | `/api/role-audit/history/{confirm_id}/revert` | `revert` |
 
@@ -323,7 +323,7 @@ while on, unrefused and fresh, behind a confirm naming the role and people count
 optional reason; *Run again*), **Kept** (reason, by, when, *Stop keeping*), **Removed by the audit** (when, Discord
 or website, by, each person × role with what became of it, *Revert* behind a confirm, or who reverted it). Every
 move is followed by a fresh run, as the panel does. Mock: its own guests, one per drawn state, the member and skip
-keys set, a stale run under a fresh one, a reverted and an unreverted confirm.
+keys set, a stale daily run under a fresh panel run (the badge is drawn by setting `role_audit_stale_minutes` to 1 and waiting a minute), a reverted and an unreverted confirm.
 
 **Decisions the design left to this build:**
 
@@ -334,9 +334,9 @@ keys set, a stale run under a fresh one, a reverted and an unreverted confirm.
 5. A new word `role_audit_re_applied_word` names why a go-live / birthday role is left; the site shows excluded
    roles among the can't ones (the Discord panel still shows only managed / above).
 6. The site section lives on the Members page as a chip view (`#audit`), not its own page.
-7. Every site move runs the audit again afterwards; a Revert does too.
+7. Every site move runs the audit again afterwards; a Revert does too. A Remove refused as stale runs it again as well, so the refusal's "This one is fresh" is true on the site as it is in the panel.
 8. History lists the newest 50 confirms that took at least one role.
-9. A keep reason from the site is cut at 200 characters.
+9. A keep reason over 300 characters (the site box's own limit) is refused in words, never cut.
 
 **Known edges, not fixed:**
 
@@ -349,4 +349,4 @@ keys set, a stale run under a fresh one, a reverted and an unreverted confirm.
 
 **NOT verified:** anything against Discord or the live server (the seed on the live database, the rules post as
 the client draws it, the link button, the 2000-character cut against real role names); the site was rendered
-against the mock only, at desktop width (phone width not looked at).
+against the mock only, at desktop width (phone width not looked at): the list, Tick everyone, the confirm, the guard refusal, Remove, Revert, Keep with a reason, Stop keeping, the stale badge, the stale refusal and its fresh run, the off refusal, and a non-staff session.

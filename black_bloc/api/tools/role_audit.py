@@ -23,6 +23,11 @@ from ..writes import (
 from .members import hex_colour
 
 HISTORY_LIMIT = 50
+REASON_MAX = 300
+REASON_TOO_LONG = (
+    "That reason is {given} characters and the audit keeps {most}, so nobody was kept. "
+    "Shorten it and press Keep again."
+)
 USER = re.compile(r"<@!?(\d+)>")
 ROLE = re.compile(r"<@&(\d+)>")
 STATUS = {
@@ -250,7 +255,10 @@ def build_router(bot: Any) -> APIRouter:
     ) -> dict[str, Any]:
         who = await writer(request)
         guild = ready()
-        reason = str((payload or {}).get("reason") or "").strip()[:200] or None
+        reason = str((payload or {}).get("reason") or "").strip() or None
+        if reason and len(reason) > REASON_MAX:
+            raise Refused(400, "reason_too_long", REASON_TOO_LONG.format(most=REASON_MAX,
+                                                                         given=len(reason)))
         done = await act.keep(
             bot, guild, actor_for(bot, who, guild), user_ids(payload), reason=reason,
             via=VIA_WEBSITE,
