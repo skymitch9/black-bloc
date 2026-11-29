@@ -12,14 +12,32 @@ from discord.ext import commands, tasks
 from ... import role_audit_buttons as buttons
 from ... import role_audit_daily as daily
 from ... import role_audit_panel as panel
+from ... import role_audit_rules as rules_of
 from ...command_visibility import STAFF_ONLY
 from ...loops import wait_ready
 from ...panels import answer
+from ...role_audit_act import refusal_said
 from ...settings_store import DB_UNAVAILABLE, GUILD_ONLY, require_staff
 
 log = logging.getLogger(__name__)
 
 LOOP_MINUTES = 10
+
+
+async def post_rules(interaction: discord.Interaction) -> None:
+    """Public, in the channel it was run in; a refusal is private and posts nothing."""
+    bot, guild = interaction.client, interaction.guild
+    code = rules_of.refusal(bot, guild)
+    if code is not None:
+        await answer(interaction, refusal_said(bot, guild.id, code))
+        return
+    guard = getattr(bot, "guard", None)
+    if guard is not None and not guard.allows_channel(interaction.channel_id):
+        await answer(interaction, guard.refusal_message())
+        return
+    await interaction.response.send_message(
+        rules_of.text(bot, guild), allowed_mentions=discord.AllowedMentions.none()
+    )
 
 
 class RoleAudit(commands.Cog):
@@ -73,12 +91,16 @@ class RoleAudit(commands.Cog):
     @app_commands.command(
         name="roleaudit", description="People without the member role, and the roles they wear"
     )
+    @app_commands.describe(rules="Post the audit's rules in this channel instead")
     @app_commands.default_permissions(STAFF_ONLY)
-    async def roleaudit(self, interaction: discord.Interaction) -> None:
+    async def roleaudit(self, interaction: discord.Interaction, rules: bool = False) -> None:
         if interaction.guild is None:
             await answer(interaction, GUILD_ONLY)
             return
         if not await require_staff(interaction):
+            return
+        if rules:
+            await post_rules(interaction)
             return
         if not self.bot.db.is_connected:
             await answer(interaction, DB_UNAVAILABLE)
