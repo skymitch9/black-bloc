@@ -143,3 +143,55 @@ async def make_bot(db):
     guild = FakeGuild()
     guild.role(HIGH, position=60)
     return FakeBot(db, settings, guild)
+
+
+class FakePerms:
+    manage_guild = True
+
+
+class FakeResponse:
+    def __init__(self):
+        self.messages = []
+        self.deferred = False
+
+    def is_done(self):
+        return self.deferred or bool(self.messages)
+
+    async def defer(self, ephemeral=False, thinking=False):
+        self.deferred = True
+
+    async def send_message(self, content=None, **kwargs):
+        self.messages.append({"content": content, **kwargs})
+
+
+class FakeFollowup:
+    def __init__(self, response):
+        self.response = response
+
+    async def send(self, content=None, **kwargs):
+        self.response.messages.append({"content": content, **kwargs})
+
+
+class FakeInteraction:
+    def __init__(self, bot, *, staff=True):
+        self.client = bot
+        self.guild = bot.guild
+        self.channel_id = 1
+        self.user = type("User", (), {})()
+        self.user.id = STAFF_ID
+        self.user.guild = bot.guild
+        self.user.roles = []
+        perms = FakePerms()
+        perms.manage_guild = staff
+        self.user.guild_permissions = perms
+        self.response = FakeResponse()
+        self.followup = FakeFollowup(self.response)
+        self.edits = []
+
+    async def edit_original_response(self, **kwargs):
+        self.edits.append(kwargs)
+        return type("Message", (), {"id": 77, "embeds": [kwargs.get("embed")]})()
+
+    @property
+    def said(self):
+        return [one["content"] for one in self.response.messages if one.get("content")]

@@ -343,7 +343,7 @@ async def checked_run(bot: Any, guild: Any, run_id: Any) -> tuple[Any, Done | No
     return run_row, None
 
 
-async def confirm(
+async def remove_checked(
     bot: Any, guild: Any, actor: Any, run_id: Any, user_ids: Iterable[Any], *,
     via: str = VIA_DISCORD,
 ) -> Done:
@@ -754,7 +754,7 @@ __all__ = [
     "Ran",
     "audit_lock",
     "cant_said",
-    "confirm",
+    "remove_checked",
     "is_stale",
     "keep",
     "mode_of",

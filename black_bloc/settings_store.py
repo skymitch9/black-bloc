@@ -12655,7 +12655,7 @@ ROLE_AUDIT_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
         "what staff confirm after Remove all checked. It takes {roles} {people}",
     ),
     "role_audit_confirm_yes": ("Remove them", (), "the confirm's yes button"),
-    "role_audit_confirm_no": ("Keep it", (), "the confirm's way back"),
+    "role_audit_confirm_no": ("Not now", (), "the confirm's way back"),
     "role_audit_reason": (
         "Black Bloc role audit: no member role",
         (),

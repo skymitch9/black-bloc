@@ -1200,7 +1200,7 @@ const SETTING_SPECS = [
   ["role_audit_revert_button", "text", "Revert", "Revert", "the removal notice's button"],
   ["role_audit_confirm_question", "text", "Remove {roles} roles from {people} people?", "Remove {roles} roles from {people} people?", "what staff confirm after Remove all checked. It takes {roles} {people}"],
   ["role_audit_confirm_yes", "text", "Remove them", "Remove them", "the confirm's yes button"],
-  ["role_audit_confirm_no", "text", "Keep it", "Keep it", "the confirm's way back"],
+  ["role_audit_confirm_no", "text", "Not now", "Not now", "the confirm's way back"],
   ["role_audit_reason", "text", "Black Bloc role audit: no member role", "Black Bloc role audit: no member role", "the reason Discord's audit log shows for a role the audit took off"],
   ["role_audit_off_said", "text", "The role audit is off, so nobody was listed. A Lead turns it on with role_audit_mode on the Settings page or in /settings.", "The role audit is off, so nobody was listed. A Lead turns it on with role_audit_mode on the Settings page or in /settings.", "the refusal while role_audit_mode is off"],
   ["role_audit_no_member_said", "text", "The role audit lists nobody until role_audit_member_role_ids names the member role. Set it on the Settings page or in /settings.", "The role audit lists nobody until role_audit_member_role_ids names the member role. Set it on the Settings page or in /settings.", "the refusal while the member role is not set"],

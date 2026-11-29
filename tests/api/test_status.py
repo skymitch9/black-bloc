@@ -341,6 +341,11 @@ REAL_COGS = [
         "Modmail",
         {"_reconcile_loop": _record("last_ok_at")},
     ),
+    (
+        "black_bloc.cogs.moderation.role_audit",
+        "RoleAudit",
+        {"_daily": _record("last_run_at")},
+    ),
 ]
 
 

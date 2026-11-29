@@ -100,7 +100,7 @@ async def test_a_member_cache_discord_has_not_finished_refuses_after_one_chunk(b
 async def test_remove_all_checked_takes_the_stored_roles_and_posts_one_notice_with_revert(bot):
     one = FakeMember(bot.guild, 1, PRONOUN, OTHER, HIGH)
     run_id = await ran(bot)
-    done = await act.confirm(bot, bot.guild, STAFF_ID, run_id, [1])
+    done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
     assert done.ok and (done.people, done.roles) == (1, 2)
     assert not one.wears(PRONOUN) and not one.wears(OTHER) and one.wears(HIGH)
     assert one.edits == 1
@@ -121,7 +121,7 @@ async def test_a_person_who_became_a_member_between_run_and_click_is_skipped(bot
     one = FakeMember(bot.guild, 1, PRONOUN)
     run_id = await ran(bot)
     one.roles.append(bot.guild.role(MEMBER))
-    done = await act.confirm(bot, bot.guild, STAFF_ID, run_id, [1])
+    done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
     assert not done.ok and one.wears(PRONOUN)
     assert "now a member" in done.said
     assert notices(bot) == [] and await rows(bot, "role_audit.removed") == []
@@ -131,7 +131,7 @@ async def test_a_role_put_on_after_the_run_is_not_taken(bot):
     one = FakeMember(bot.guild, 1, PRONOUN)
     run_id = await ran(bot)
     one.roles.append(bot.guild.role(OTHER))
-    await act.confirm(bot, bot.guild, STAFF_ID, run_id, [1])
+    await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
     assert not one.wears(PRONOUN) and one.wears(OTHER)
 
 
@@ -141,7 +141,7 @@ async def test_a_kept_or_skip_role_person_is_skipped_at_the_click(bot):
     run_id = await ran(bot)
     await act.keep(bot, bot.guild, STAFF_ID, [1])
     staff.roles.append(bot.guild.role(STAFF))
-    done = await act.confirm(bot, bot.guild, STAFF_ID, run_id, [1, 2])
+    done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1, 2])
     assert kept.wears(PRONOUN) and staff.wears(PRONOUN)
     assert "kept" in done.said and "skipped role" in done.said
 
@@ -150,8 +150,8 @@ async def test_two_confirms_at_once_take_each_role_once_and_the_second_says_so(b
     one = FakeMember(bot.guild, 1, PRONOUN)
     run_id = await ran(bot)
     first, second = await asyncio.gather(
-        act.confirm(bot, bot.guild, STAFF_ID, run_id, [1]),
-        act.confirm(bot, bot.guild, STAFF_ID + 1, run_id, [1]),
+        act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1]),
+        act.remove_checked(bot, bot.guild, STAFF_ID + 1, run_id, [1]),
     )
     assert first.roles + second.roles == 1
     assert "already removed by <@55>" in second.said
@@ -163,7 +163,7 @@ async def test_a_run_older_than_the_stale_minutes_cannot_be_acted_on(bot):
     run_id = await ran(bot)
     old = (datetime.now(UTC) - timedelta(minutes=61)).isoformat()
     await bot.db.conn.execute("UPDATE role_audit_runs SET ran_at = ? WHERE id = ?", (old, run_id))
-    done = await act.confirm(bot, bot.guild, STAFF_ID, run_id, [1])
+    done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
     assert done.code == act.STALE and one.wears(PRONOUN)
 
 
@@ -171,7 +171,7 @@ async def test_the_guard_removes_nothing_and_logs_what_it_would_take(bot):
     one = FakeMember(bot.guild, 1, PRONOUN)
     run_id = await ran(bot)
     bot.guard = Guard()
-    done = await act.confirm(bot, bot.guild, STAFF_ID, run_id, [1])
+    done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
     assert done.code == act.GUARDED and one.wears(PRONOUN)
     assert (await rows(bot, "role_audit.would_remove"))[0]["would_take"] == [[1, PRONOUN, "plain"]]
     assert await rows(bot, "role_audit.removed") == [] and notices(bot) == []
@@ -181,7 +181,7 @@ async def test_off_at_the_click_removes_nothing(bot):
     one = FakeMember(bot.guild, 1, PRONOUN)
     run_id = await ran(bot)
     await bot.store.set(GUILD, "role_audit_mode", "off")
-    done = await act.confirm(bot, bot.guild, STAFF_ID, run_id, [1])
+    done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
     assert done.code == act.OFF and one.wears(PRONOUN)
 
 
@@ -189,7 +189,7 @@ async def test_a_refusal_by_discord_leaves_no_removal_row_and_is_its_own_kind(bo
     one = FakeMember(bot.guild, 1, PRONOUN)
     run_id = await ran(bot)
     one.refuses = True
-    done = await act.confirm(bot, bot.guild, STAFF_ID, run_id, [1])
+    done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
     assert not done.ok and "Discord refused" in done.said
     assert await store.removed_in_run(bot.db, run_id, 1) == []
     assert await rows(bot, "role_audit.remove_failed")
@@ -200,7 +200,7 @@ async def test_a_dm_goes_only_while_the_switch_is_on(bot):
     one = FakeMember(bot.guild, 1, PRONOUN)
     await bot.store.set(GUILD, "role_audit_dm", True)
     run_id = await ran(bot)
-    await act.confirm(bot, bot.guild, STAFF_ID, run_id, [1])
+    await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
     assert len(one.dms) == 1 and "role-200" in one.dms[0]
 
 
@@ -208,7 +208,7 @@ async def test_the_audits_own_removal_is_not_read_as_a_change_made_by_hand(bot):
     one = FakeMember(bot.guild, 1, PRONOUN)
     before = list(one.roles)
     run_id = await ran(bot)
-    await act.confirm(bot, bot.guild, STAFF_ID, run_id, [1])
+    await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
     after = type("After", (), {"id": 1, "guild": bot.guild, "roles": list(one.roles)})()
     was = type("Before", (), {"id": 1, "guild": bot.guild, "roles": before})()
     await RoleMenus(bot).on_member_update(was, after)
@@ -226,7 +226,7 @@ async def test_a_pings_role_comes_off_through_pings_and_handed_roles_no_longer_c
                      details={"role_id": FAN})
     assert await handed_roles.held(bot, bot.guild, handed_roles.PINGS)
     run_id = await ran(bot)
-    done = await act.confirm(bot, bot.guild, STAFF_ID, run_id, [1])
+    done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
     [row] = await store.removals_of(bot.db, done.confirm_id)
     assert row["how"] == "pings" and not one.wears(FAN)
     assert await handed_roles.held(bot, bot.guild, handed_roles.PINGS) == []
@@ -241,7 +241,7 @@ async def test_a_timed_role_closes_its_grants_and_revert_returns_them_with_the_o
     grant_id = await grants.add_grant(bot.db, GUILD, 1, TIMED, grants.STAFF, granted_by=9,
                                       until=end)
     run_id = await ran(bot)
-    done = await act.confirm(bot, bot.guild, STAFF_ID, run_id, [1])
+    done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
     assert (await grants.get_grant(bot.db, grant_id))["removed_reason"] == grants.ROLE_AUDIT
     assert not one.wears(TIMED)
     reverted = await act.revert(bot, bot.guild, STAFF_ID, done.confirm_id)
@@ -255,7 +255,7 @@ async def test_a_timed_role_whose_end_has_passed_is_not_returned_and_the_result_
     end = (datetime.now(UTC) + timedelta(days=5)).isoformat()
     await grants.add_grant(bot.db, GUILD, 1, TIMED, grants.STAFF, until=end)
     run_id = await ran(bot)
-    done = await act.confirm(bot, bot.guild, STAFF_ID, run_id, [1])
+    done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
     [row] = await store.removals_of(bot.db, done.confirm_id)
     gone = json.dumps([{"id": 1, "source": "staff", "expires_at": "2020-01-01T00:00:00+00:00",
                         "menu_id": None, "granted_by": None}])
@@ -272,7 +272,7 @@ async def test_a_timed_role_whose_end_has_passed_is_not_returned_and_the_result_
 async def test_revert_puts_back_once_edits_the_notice_and_is_recorded(bot):
     one = FakeMember(bot.guild, 1, PRONOUN)
     run_id = await ran(bot)
-    done = await act.confirm(bot, bot.guild, STAFF_ID, run_id, [1])
+    done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
     first = await act.revert(bot, bot.guild, STAFF_ID, done.confirm_id)
     second = await act.revert(bot, bot.guild, STAFF_ID, done.confirm_id)
     assert first.ok and not second.ok and one.wears(PRONOUN)
@@ -286,7 +286,7 @@ async def test_revert_reports_a_person_who_left_and_a_role_that_is_gone(bot):
     FakeMember(bot.guild, 1, PRONOUN)
     FakeMember(bot.guild, 2, OTHER)
     run_id = await ran(bot)
-    done = await act.confirm(bot, bot.guild, STAFF_ID, run_id, [1, 2])
+    done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1, 2])
     del bot.guild.members[1]
     del bot.guild.roles[OTHER]
     reverted = await act.revert(bot, bot.guild, STAFF_ID, done.confirm_id)
@@ -298,7 +298,7 @@ async def test_revert_reports_a_person_who_left_and_a_role_that_is_gone(bot):
 async def test_the_guard_reverts_nothing(bot):
     FakeMember(bot.guild, 1, PRONOUN)
     run_id = await ran(bot)
-    done = await act.confirm(bot, bot.guild, STAFF_ID, run_id, [1])
+    done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
     bot.guard = Guard()
     reverted = await act.revert(bot, bot.guild, STAFF_ID, done.confirm_id)
     assert reverted.code == act.GUARDED
@@ -320,12 +320,24 @@ async def test_keep_takes_a_person_off_the_list_and_stop_keeping_puts_them_back(
 
 async def test_nobody_ticked_is_refused_in_words(bot):
     assert (await act.keep(bot, bot.guild, STAFF_ID, [])).code == "nobody"
-    assert (await act.confirm(bot, bot.guild, STAFF_ID, 1, [])).code == "nobody"
+    assert (await act.remove_checked(bot, bot.guild, STAFF_ID, 1, [])).code == "nobody"
 
 
 async def test_a_re_applied_role_is_excluded_by_its_key(bot):
     await bot.store.set(GUILD, "golive_live_role_id", LIVE)
     one = FakeMember(bot.guild, 1, LIVE, PRONOUN)
     run_id = await ran(bot)
-    await act.confirm(bot, bot.guild, STAFF_ID, run_id, [1])
+    await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
     assert one.wears(LIVE) and not one.wears(PRONOUN)
+
+
+async def test_after_the_audit_takes_the_last_timed_role_the_member_rule_no_longer_names_them(bot):
+    from black_bloc import marathon_announce as ma
+
+    one = FakeMember(bot.guild, 1, TIMED, PRONOUN)
+    await grants.add_grant(bot.db, GUILD, 1, TIMED, grants.STAFF)
+    assert ma.left_by_member_rule(one, [MEMBER], [TIMED]) is True
+    run_id = await ran(bot)
+    await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
+    assert one.edits == 1
+    assert ma.left_by_member_rule(one, [MEMBER], [TIMED]) is False

@@ -26,6 +26,7 @@ STAFF_COMMANDS = {
     "runs",
     "purge",
     "reply",
+    "roleaudit",
     "rolemenu",
     "settings",
     "sticky",
