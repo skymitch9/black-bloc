@@ -1175,8 +1175,8 @@ const SETTING_SPECS = [
   ["runs_same_run_minutes", "int", 90, 90, "how many minutes apart two tracked runs of one marathon may start and still be one run on the BaF runs page and in /runs, when they have the same game and the same runners; runs whose times overlap are one run too. The newest wins, so a run the schedule renamed mid-show counts once. 90 by default; 0 shows every tracked row", null, 1440, 0],
   ["runs_page_size", "int", 100, 100, "how many rows one page of the BaF runs page shows, on the Runs sheet and the Games view; Previous and Next walk the rest. 100 by default, 25 to 500", null, 500, 25],
   ["role_audit_mode", "enum", "on", "on", "off or on. on — the default — lets staff open /roleaudit, runs the audit once a day at role_audit_hour and posts the new people it finds; nothing is ever removed until staff tick people and confirm. off lists nobody and posts nothing", ["off", "on"]],
-  ["role_audit_member_role_ids", "roles", [], [], "the member role: a person wearing one of these is never on the role audit. Blank lists nobody at all"],
-  ["role_audit_skip_role_ids", "roles", [], [], "roles whose wearers the role audit never looks at, such as Staff. none by default"],
+  ["role_audit_member_role_ids", "roles", ["900000000000000005"], [], "the member role: a person wearing one of these is never on the role audit. Blank lists nobody at all"],
+  ["role_audit_skip_role_ids", "roles", ["900000000000000011"], [], "roles whose wearers the role audit never looks at, such as Staff. none by default"],
   ["role_audit_channel_id", "channel", null, null, "where the role audit's daily post and the notice of each removal go; blank means staff_channel_id"],
   ["role_audit_hour", "int", 10, 10, "the hour of the day, 0 to 23 in default_timezone, in which the role audit runs by itself; once a day, and only while the bot is up during that hour. 10 by default", null, 23, 0],
   ["role_audit_stale_minutes", "int", 60, 60, "how many minutes a role audit list can be acted on; an older one is run again before anything is removed. 60 by default", null, 1440, 1],
@@ -2262,6 +2262,18 @@ function seedRaidSlots(trains) {
   return rows;
 }
 
+const AUDIT_TOP_POSITION = 13;
+const AUDIT_RE_APPLIED = [LIVE_ROLE_ID, '900000000000000004'];
+const AUDIT_GUESTS = [
+  { id: '700000000000000901', display_name: 'Wanderer', roles: [EVENTS_ROLE_ID, FAN_ROLE_IDS[0], BOOSTER_ROLE_ID] },
+  { id: '700000000000000902', display_name: 'Side Account', roles: [RUNNER_ROLE_ID, LIVE_ROLE_ID] },
+  { id: '700000000000000903', display_name: 'Pebble', roles: ['900000000000000012', '900000000000000002'] },
+  { id: '700000000000000904', display_name: 'Old Volunteer', roles: [TECH_ROLE_ID] },
+  { id: '700000000000000905', display_name: 'Drifter', roles: [HOST_ROLE_ID] },
+  { id: '700000000000000906', display_name: 'Gone Guest', roles: [] },
+];
+const AUDIT_CANT_WORDS = { managed: 'role_audit_managed_word', above: 'role_audit_above_word', re_applied: 'role_audit_re_applied_word' };
+
 function seedState() {
   const raidTrains = seedRaidTrains();
   return {
@@ -2809,6 +2821,7 @@ function seedState() {
     { id: 5, position: 0, body: 'Favourite glitch?', status: 'removed', slot_at: null, posted_by: null, channel_id: null, message_id: null, added_by: STAFF.id, added_at: minutesAgo(20000), resolved_at: minutesAgo(12000) },
   ],
   questionSlots: {},
+  roleAudit: seedRoleAudit(),
   ninjaMarks: [
     { id: 1, user_id: MEMBERS[1].id, channel_id: '800000000000000003', emoji: '🥷🏿', posts_left: 1, until: null, made_by: STAFF.id, made_at: minutesAgo(30), ended_at: null, ended_because: null },
     { id: 2, user_id: MEMBERS[2].id, channel_id: '800000000000000003', emoji: '🥷🏿', posts_left: null, until: new Date(Date.now() + 45 * 60000).toISOString(), made_by: STAFF.id, made_at: minutesAgo(15), ended_at: null, ended_because: null },
@@ -13390,6 +13403,249 @@ route('DELETE', '/api/ninja/:id', (context) => {
   row.ended_because = 'staff';
   logAction('web.ninja.ended', { target_id: row.user_id, details: { via: 'website', mark_id: row.id, user_id: row.user_id, channel_id: row.channel_id, because: 'staff' } });
   return { ok: true, message: ninjaWords('ninja_ended_said', { who: ninjaWho([row.user_id]), channel: ninjaWhere(row.channel_id) }), value: row.id };
+});
+
+// The role audit (role-audit-design.md Part 2 E): its own guests, so the roster's Members are
+// untouched. One row per state the section draws: a plain role, a pings role, a timed role, a
+// managed and an above-the-bot role it can't take, a go-live role it leaves, a kept person, a
+// confirm already reverted and one Revert can reach, and a stale run under the fresh one.
+function auditGuest(id) {
+  return AUDIT_GUESTS.find((one) => one.id === String(id)) || null;
+}
+
+function auditName(id) {
+  return auditGuest(id)?.display_name || memberName(id) || String(id);
+}
+
+function auditWords(key, fields = {}) {
+  const text = String(state.settings.get(key) ?? '');
+  return text.replace(/\{(\w+)\}/g, (all, name) => (name in fields ? String(fields[name]) : all));
+}
+
+function auditVerdict(roleId) {
+  const role = ROLES.find((one) => one.id === roleId);
+  if (!role) return null;
+  if (role.managed) return { verdict: 'cant', why: 'managed', how: '' };
+  if (role.position >= AUDIT_TOP_POSITION) return { verdict: 'cant', why: 'above', how: '' };
+  if (AUDIT_RE_APPLIED.includes(roleId)) return { verdict: 'excluded', why: 're_applied', how: '' };
+  if (FAN_ROLE_IDS.includes(roleId) || roleId === EVENTS_ROLE_ID) return { verdict: 'removable', why: '', how: 'pings' };
+  if ([RUNNER_ROLE_ID, COMMENTATOR_ROLE_ID, HOST_ROLE_ID, TECH_ROLE_ID].includes(roleId)) return { verdict: 'removable', why: '', how: 'timed' };
+  return { verdict: 'removable', why: '', how: 'plain' };
+}
+
+function auditRun(audit, ranAt, ranBy, source, skipped) {
+  const kept = new Set(audit.keeps.map((one) => one.user_id));
+  const skip = (skipped || []).map(String);
+  const rows = [];
+  for (const guest of AUDIT_GUESTS) {
+    const held = audit.held[guest.id] || [];
+    if (kept.has(guest.id) || held.some((one) => skip.includes(one))) continue;
+    const verdicts = held.map((roleId) => ({ role_id: roleId, ...auditVerdict(roleId) })).filter((one) => one.verdict);
+    if (!verdicts.some((one) => one.verdict === 'removable')) continue;
+    for (const one of verdicts) rows.push({ user_id: guest.id, name: guest.display_name, ...one });
+  }
+  audit.nextRun += 1;
+  const run = { id: audit.nextRun, ran_at: ranAt, ran_by: ranBy, source, rows };
+  audit.runs.push(run);
+  return run;
+}
+
+function seedRoleAudit() {
+  const audit = {
+    held: Object.fromEntries(AUDIT_GUESTS.map((one) => [one.id, [...one.roles]])),
+    keeps: [{ user_id: '700000000000000904', reason: 'GDQ volunteer side account', kept_by: STAFF.id, kept_at: minutesAgo(2000) }],
+    runs: [],
+    confirms: [
+      { id: 1, run_id: 0, confirmed_by: STAFF.id, confirmed_at: minutesAgo(4000), via: 'discord', people: 1, roles: 1, reverted_at: minutesAgo(3900), reverted_by: MEMBERS[1].id,
+        removals: [{ user_id: '700000000000000905', role_id: HOST_ROLE_ID, how: 'timed', returned: 'returned' }] },
+      { id: 2, run_id: 0, confirmed_by: STAFF.id, confirmed_at: minutesAgo(600), via: 'website', people: 1, roles: 1, reverted_at: null, reverted_by: null,
+        removals: [{ user_id: '700000000000000906', role_id: '900000000000000012', how: 'plain', returned: null }] },
+    ],
+    nextRun: 0,
+    nextConfirm: 2,
+  };
+  const skipped = SETTING_SPECS.find((spec) => spec[0] === 'role_audit_skip_role_ids')[2];
+  auditRun(audit, minutesAgo(180), STAFF.id, 'daily', skipped);
+  auditRun(audit, minutesAgo(5), STAFF.id, 'panel', skipped);
+  return audit;
+}
+
+function auditRoleFields(roleId) {
+  const role = ROLES.find((one) => one.id === String(roleId));
+  return { role_id: String(roleId), role_name: role ? role.name : String(roleId), color: role ? role.color : null };
+}
+
+function auditPerson(id) {
+  const guest = auditGuest(id);
+  return { user_id: String(id), name: auditName(id), here: Boolean(guest) && id !== '700000000000000906', avatar: null };
+}
+
+function auditRefusal() {
+  if (String(state.settings.get('role_audit_mode')) !== 'on') return { code: 'off', message: auditWords('role_audit_off_said') };
+  if (!(state.settings.get('role_audit_member_role_ids') || []).length) return { code: 'no_member_role', message: auditWords('role_audit_no_member_said') };
+  return null;
+}
+
+function auditStale(run) {
+  const minutes = Number(state.settings.get('role_audit_stale_minutes') ?? 60);
+  return Date.now() - Date.parse(run.ran_at) > minutes * 60000;
+}
+
+function auditCurrent() {
+  const audit = state.roleAudit;
+  const run = audit.runs[audit.runs.length - 1] || null;
+  const byPerson = new Map();
+  for (const row of run ? run.rows : []) {
+    if (!byPerson.has(row.user_id)) byPerson.set(row.user_id, { ...auditPerson(row.user_id), remove: [], cant: [] });
+    const one = byPerson.get(row.user_id);
+    if (row.verdict === 'removable') one.remove.push({ ...auditRoleFields(row.role_id), how: row.how });
+    else one.cant.push({ ...auditRoleFields(row.role_id), why: row.why, why_said: auditWords(AUDIT_CANT_WORDS[row.why]) });
+  }
+  const people = [...byPerson.values()];
+  return {
+    mode: String(state.settings.get('role_audit_mode')) === 'on' ? 'on' : 'off',
+    refusal: auditRefusal(),
+    run: run && {
+      id: run.id, ran_at: run.ran_at, ran_by: run.ran_by, ran_by_name: memberName(run.ran_by), source: run.source,
+      stale: auditStale(run), people: people.length, roles: people.reduce((sum, one) => sum + one.remove.length, 0),
+    },
+    people,
+  };
+}
+
+function auditRefuse() {
+  const refusal = auditRefusal();
+  if (refusal) throw new Refused(409, refusal.code === 'off' ? 'audit_off' : 'no_member_role', refusal.message);
+}
+
+function auditIds(body) {
+  return Array.isArray(body.user_ids) ? [...new Set(body.user_ids.map(String).filter((one) => /^\d+$/.test(one)))] : [];
+}
+
+function auditDone(message, { ok = true, confirmId = null, people = 0, roles = 0 } = {}) {
+  return { ok, message, confirm_id: confirmId, people, roles };
+}
+
+route('GET', '/api/role-audit', (context) => {
+  requireStaff(context.session);
+  return auditCurrent();
+});
+
+route('GET', '/api/role-audit/kept', (context) => {
+  requireStaff(context.session);
+  return state.roleAudit.keeps.map((one) => ({
+    ...auditPerson(one.user_id), reason: one.reason, kept_by: one.kept_by, kept_by_name: memberName(one.kept_by), kept_at: one.kept_at,
+  }));
+});
+
+route('GET', '/api/role-audit/history', (context) => {
+  requireStaff(context.session);
+  return [...state.roleAudit.confirms].filter((one) => one.roles > 0).sort((a, b) => b.id - a.id).map((one) => ({
+    confirm_id: one.id, run_id: one.run_id, confirmed_by: one.confirmed_by, confirmed_by_name: memberName(one.confirmed_by),
+    confirmed_at: one.confirmed_at, via: one.via, people: one.people, roles: one.roles, reverted_at: one.reverted_at,
+    reverted_by_name: one.reverted_by ? memberName(one.reverted_by) : null,
+    removals: one.removals.map((row) => ({ ...auditPerson(row.user_id), ...auditRoleFields(row.role_id), how: row.how, returned: row.returned })),
+  }));
+});
+
+route('POST', '/api/role-audit/run', (context) => {
+  requireStaff(context.session);
+  auditRefuse();
+  auditRun(state.roleAudit, now(), STAFF.id, 'site', state.settings.get('role_audit_skip_role_ids'));
+  logAction('web.role_audit.ran', { details: { via: 'website', source: 'site' } });
+  return auditCurrent();
+});
+
+route('POST', '/api/role-audit/remove', async (context) => {
+  requireStaff(context.session);
+  const body = await context.body();
+  auditRefuse();
+  const ids = auditIds(body);
+  if (!ids.length) throw new Refused(400, 'nobody_ticked', auditWords('role_audit_nobody_said'));
+  const audit = state.roleAudit;
+  const run = audit.runs.find((one) => String(one.id) === String(body.run_id));
+  if (!run || auditStale(run)) {
+    throw new Refused(409, 'stale_run', auditWords('role_audit_stale_said', { minutes: state.settings.get('role_audit_stale_minutes') ?? 60 }));
+  }
+  guard('Remove all checked');
+  const kept = new Set(audit.keeps.map((one) => one.user_id));
+  const removals = [];
+  const said = [];
+  for (const id of ids) {
+    if (kept.has(id)) {
+      said.push(auditWords('role_audit_skipped_line', { member: auditName(id), why: auditWords('role_audit_kept_word') }));
+      continue;
+    }
+    if (audit.confirms.some((one) => one.run_id === run.id && one.removals.some((row) => row.user_id === id))) {
+      said.push(auditWords('role_audit_already_line', { member: auditName(id), staff: memberName(STAFF.id) }));
+      continue;
+    }
+    const held = audit.held[id] || [];
+    const taking = run.rows.filter((row) => row.user_id === id && row.verdict === 'removable' && held.includes(row.role_id));
+    if (!taking.length) {
+      said.push(auditWords('role_audit_skipped_line', { member: auditName(id), why: auditWords('role_audit_nothing_left_word') }));
+      continue;
+    }
+    audit.held[id] = held.filter((roleId) => !taking.some((row) => row.role_id === roleId));
+    removals.push(...taking.map((row) => ({ user_id: id, role_id: row.role_id, how: row.how, returned: null })));
+  }
+  const people = new Set(removals.map((one) => one.user_id)).size;
+  audit.nextConfirm += 1;
+  const confirm = { id: audit.nextConfirm, run_id: run.id, confirmed_by: STAFF.id, confirmed_at: now(), via: 'website', people, roles: removals.length, reverted_at: null, reverted_by: null, removals };
+  audit.confirms.push(confirm);
+  if (removals.length) logAction('web.role_audit.removed', { details: { via: 'website', confirm_id: confirm.id, people, roles: removals.length } });
+  const head = auditWords('role_audit_done_said', { roles: removals.length, people });
+  return auditDone([head, ...said].join('\n'), { ok: removals.length > 0, confirmId: confirm.id, people, roles: removals.length });
+});
+
+route('POST', '/api/role-audit/keep', async (context) => {
+  requireStaff(context.session);
+  const body = await context.body();
+  const ids = auditIds(body);
+  if (!ids.length) throw new Refused(400, 'nobody_ticked', auditWords('role_audit_nobody_said'));
+  const reason = String(body.reason || '').trim().slice(0, 200) || null;
+  for (const id of ids) {
+    if (!state.roleAudit.keeps.some((one) => one.user_id === id)) state.roleAudit.keeps.push({ user_id: id, reason, kept_by: STAFF.id, kept_at: now() });
+  }
+  logAction('web.role_audit.kept', { details: { via: 'website', users: ids, reason } });
+  return auditDone(auditWords('role_audit_kept_said', { members: ids.map(auditName).join(', ') }));
+});
+
+route('POST', '/api/role-audit/unkeep', async (context) => {
+  requireStaff(context.session);
+  const body = await context.body();
+  const ids = auditIds(body);
+  if (!ids.length) throw new Refused(400, 'nobody_ticked', auditWords('role_audit_nobody_said'));
+  state.roleAudit.keeps = state.roleAudit.keeps.filter((one) => !ids.includes(one.user_id));
+  logAction('web.role_audit.unkept', { details: { via: 'website', users: ids } });
+  return auditDone(auditWords('role_audit_unkept_said', { members: ids.map(auditName).join(', ') }));
+});
+
+route('POST', '/api/role-audit/history/:id/revert', (context) => {
+  requireStaff(context.session);
+  const confirm = state.roleAudit.confirms.find((one) => String(one.id) === String(context.params.id));
+  if (!confirm || confirm.reverted_at) throw new Refused(409, 'already_reverted', auditWords('role_audit_revert_done_said'));
+  guard('Revert');
+  const said = [];
+  let back = 0;
+  for (const row of confirm.removals) {
+    const guest = auditGuest(row.user_id);
+    if (!guest || row.user_id === '700000000000000906') {
+      row.returned = 'left';
+      said.push(auditWords('role_audit_revert_left_line', { member: auditName(row.user_id) }));
+      continue;
+    }
+    const held = state.roleAudit.held[row.user_id] || [];
+    if (!held.includes(row.role_id)) held.push(row.role_id);
+    state.roleAudit.held[row.user_id] = held;
+    row.returned = 'returned';
+    back += 1;
+  }
+  confirm.reverted_at = now();
+  confirm.reverted_by = STAFF.id;
+  const people = new Set(confirm.removals.filter((one) => one.returned === 'returned').map((one) => one.user_id)).size;
+  logAction('web.role_audit.reverted', { details: { via: 'website', confirm_id: confirm.id, people, roles: back } });
+  return auditDone([auditWords('role_audit_reverted_said', { roles: back, people }), ...said].join('\n'), { confirmId: confirm.id, people, roles: back });
 });
 
 route('GET', '/api/questions', (context) => {
