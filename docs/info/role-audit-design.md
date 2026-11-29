@@ -180,8 +180,8 @@ gains them at boot.
 | Role | Off | Revert |
 |---|---|---|
 | in `pings.owned_role_ids` (fan roles, Events, raid train) | `pings.wear(..., add=False)`, one per role | `pings.wear(..., add=True)` |
-| an open `role_grants` row for that person × role | one `member.remove_roles` with the rest; EVERY open grant for the pair closed with the new end reason `role_audit`; open waits end (`wait_came_off`), unattached by-hand posts retire | the role back, and a grant per closed one with its ORIGINAL source, giver, end and event; a grant whose end has passed, or whose event has ended, is not returned and the answer says so |
-| anything else | one `member.remove_roles(*roles)` per person, reason `role_audit_reason` | `member.add_roles` |
+| an open `role_grants` row for that person × role | `member.remove_roles(role)`, one call per role; EVERY open grant for the pair closed with the new end reason `role_audit`; open waits end (`wait_came_off`), unattached by-hand posts retire | the role back, and a grant per closed one with its ORIGINAL source, giver, end and event; a grant whose end has passed, or whose event has ended, is not returned and the answer says so |
+| anything else | `member.remove_roles(role)`, one call per role (discord.py 2.7.1's `remove_roles(*roles)` is one HTTP request PER role anyway, so a batch could half-succeed), reason `role_audit_reason`; each role claimed, marked and dropped on its own | `member.add_roles(role)`, one per role |
 
 **Keep-sets this new remover reads (checklist 50, inverted).** Honoured: `role_audit_skip_role_ids`, Keep rows,
 the member role, managed / above-the-bot roles, the re-applied keys. Deliberately NOT honoured, because the owner's
@@ -202,17 +202,31 @@ role waiting for an event — the wait is ENDED instead), `held_elsewhere`. A Me
 8. A Discord refusal deletes the claimed removal row: a removal row is a role that really came off.
 9. Keys are filed in the `rolemenu` settings namespace (the namespace count is pinned at 25).
 10. One staff notice per confirm with at least one removal; a press that removed nothing posts nothing.
+11. A Revert Discord refuses WHOLE (nothing came back) releases its claim and logs `role_audit.revert_failed`,
+    so the notice's Revert can be pressed again (no terminal state staff cannot leave).
+12. Revert opens no second event-less grant when one was given meanwhile.
+
+**Known edges, not fixed:**
+
+- A timed role that was WAITING for an event: the removal ends the wait; Revert returns the role with no wait,
+  no grant and no prompt, so it comes back untracked.
+- Ticks are per page: Previous / Next drops them (the confirm card's counts show what will be acted on).
+- The kept picker lists the first 25 kept people only (the panel's *Kept:* line names them all).
+- Revert of a partly refused confirm is not retryable for the refused roles (the claim stands once anything
+  came back).
 
 **Known interactions, checked:**
 
 - **Member rule.** After the audit takes a person's last timed role, `left_by_member_rule` is False for them
   (tested), so `not_ours` no longer lists them: a marathon run that matches them would count them as BaF again
-  unless another rule (an opt-out role) still holds. The flip fires `member_rule_flipped` → one full
-  `role_rematch` PER PERSON whose standing flipped (non-pings roles come off in one edit per person, so one
-  `on_member_update` each; pings roles are one edit each but are not timed roles). NOT batched: the events arrive
-  from the gateway after the act returns. Known edge, cost = N rematches for N people.
+  unless another rule (an opt-out role) still holds. Every role is its own edit, so one `on_member_update` per
+  role; the member rule flips only when the LAST timed role goes, so `member_rule_flipped` → one full
+  `role_rematch` PER PERSON whose standing flipped (plus one per person who loses a `marathon_optout_role_ids`
+  role). NOT batched: the events arrive from the gateway after the act returns. Known edge, cost = N rematches
+  for N people.
 - **`timed_roles_by_hand.py` / `on_member_update`.** The audit's removals and Revert's re-adds are remembered as
-  ours (tested by driving `RoleMenus.on_member_update` with the before/after member: no `role.changed_by_hand`).
+  ours. Both tested by driving `RoleMenus.on_member_update` with the before/after member: no
+  `role.changed_by_hand`, and a reverted timed-list role posts no "which event?" prompt.
 - **`handed_roles.py`.** The audit writes no pings-ledger row; `handed_roles.held` requires the role to be worn, so
   after the audit takes a pings role it is no longer held, and after Revert it is held again (tested). The two do
   not share a lock: a pings-off take-back running in the same second as a confirm could both act on one pair (the

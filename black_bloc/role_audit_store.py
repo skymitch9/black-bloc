@@ -125,6 +125,15 @@ async def claim_revert(db: Any, confirm_id: int, by: Any) -> bool:
     return bool(cur.rowcount and cur.rowcount > 0)
 
 
+async def release_revert(db: Any, confirm_id: int) -> None:
+    """Discord refused every role, so the press is undone and Revert can be pressed again."""
+    await db.conn.execute(
+        "UPDATE role_audit_confirms SET reverted_at = NULL, reverted_by = NULL WHERE id = ?",
+        (int(confirm_id),),
+    )
+    await db.conn.commit()
+
+
 async def claim_removal(
     db: Any,
     *,
@@ -292,6 +301,7 @@ __all__ = [
     "latest_run",
     "mark_returned",
     "removals_of",
+    "release_revert",
     "removed_in_run",
     "run_people",
     "run_rows",

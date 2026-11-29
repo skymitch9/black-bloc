@@ -59,6 +59,8 @@ async def test_a_confirm_is_reverted_once(db):
     assert await store.claim_revert(db, confirm, 5) is True
     assert await store.claim_revert(db, confirm, 6) is False
     assert (await store.get_confirm(db, confirm))["reverted_by"] == 5
+    await store.release_revert(db, confirm)
+    assert await store.claim_revert(db, confirm, 7) is True
 
 
 async def test_keep_is_once_per_person_and_stop_keeping_lifts_it(db):

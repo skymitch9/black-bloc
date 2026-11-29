@@ -243,18 +243,18 @@ async def _remove(bot: Any, guild: Any, member: Any, verdicts: list[ra.Verdict])
         if role is None or await wear(bot, guild, member, role, add=False) is not None:
             grants.forget_change(bot, guild.id, member.id, [one.role_id], grants.REMOVED)
             failed.add(one.role_id)
-    rest = [v.role_id for v in verdicts if v.how != ra.PINGS]
-    roles = [role for role in (guild.get_role(one) for one in rest) if role is not None]
-    failed |= set(rest) - {int(role.id) for role in roles}
-    if roles:
-        taking = [int(role.id) for role in roles]
-        grants.remember_change(bot, guild.id, member.id, taking, grants.REMOVED)
+    for one in (v for v in verdicts if v.how != ra.PINGS):
+        role = guild.get_role(one.role_id)
+        if role is None:
+            failed.add(one.role_id)
+            continue
+        grants.remember_change(bot, guild.id, member.id, [one.role_id], grants.REMOVED)
         try:
-            await member.remove_roles(*roles, reason=reason)
+            await member.remove_roles(role, reason=reason)
         except Exception as exc:
-            grants.forget_change(bot, guild.id, member.id, taking, grants.REMOVED)
-            log.warning("role audit: could not take %s off %s: %s", taking, member.id, exc)
-            failed |= set(taking)
+            grants.forget_change(bot, guild.id, member.id, [one.role_id], grants.REMOVED)
+            log.warning("role audit: could not take %s off %s: %s", one.role_id, member.id, exc)
+            failed.add(one.role_id)
     return failed
 
 
@@ -567,25 +567,25 @@ async def _put_back(bot: Any, guild: Any, member: Any, rows: list[Any]) -> set[i
         if await wear(bot, guild, member, role, add=True) is not None:
             grants.forget_change(bot, guild.id, member.id, [role.id], grants.ADDED)
             failed.add(int(role.id))
-    rest = [
-        guild.get_role(int(r["role_id"]))
-        for r in rows
-        if r["how"] != ra.PINGS and int(r["role_id"]) not in worn
-    ]
-    if rest:
-        adding = [int(role.id) for role in rest]
-        grants.remember_change(bot, guild.id, member.id, adding, grants.ADDED)
+    reason = word(bot, guild.id, "role_audit_reason")
+    for row in (r for r in rows if r["how"] != ra.PINGS and int(r["role_id"]) not in worn):
+        role = guild.get_role(int(row["role_id"]))
+        grants.remember_change(bot, guild.id, member.id, [role.id], grants.ADDED)
         try:
-            await member.add_roles(*rest, reason=word(bot, guild.id, "role_audit_reason"))
+            await member.add_roles(role, reason=reason)
         except Exception as exc:
-            grants.forget_change(bot, guild.id, member.id, adding, grants.ADDED)
-            log.warning("role audit: could not put %s back on %s: %s", adding, member.id, exc)
-            failed |= set(adding)
+            grants.forget_change(bot, guild.id, member.id, [role.id], grants.ADDED)
+            log.warning("role audit: could not put %s back on %s: %s", role.id, member.id, exc)
+            failed.add(int(role.id))
     return failed
 
 
 async def regrant(bot: Any, guild: Any, user_id: int, role_id: int, held: list[dict]) -> None:
     for one in held:
+        if not one.get("menu_id"):
+            standing = await grants.open_grant(bot.db, guild.id, user_id, role_id)
+            if standing is not None and not standing["menu_id"]:
+                continue
         try:
             await grants.add_grant(
                 bot.db,
@@ -685,6 +685,13 @@ async def _revert(bot: Any, guild: Any, actor: Any, row: Any, removals: list[Any
             said.append(word(bot, guild.id, "role_audit_revert_refused_line",
                              member=member_of(user_id), roles=roles_of(sorted(failed))))
     people = len({one[0] for one in back})
+    if not back and any(one[2] == REFUSED for one in not_back):
+        await store.release_revert(bot.db, row["id"])
+        await log_action(
+            bot, guild, kind_via("role_audit.revert_failed", via), actor=actor,
+            details={"confirm_id": int(row["id"]), "not_returned": not_back, "via": via},
+        )
+        return Done(False, "\n".join(said), REFUSED, int(row["id"]))
     await log_action(
         bot, guild, kind_via("role_audit.reverted", via), actor=actor,
         details={"confirm_id": int(row["id"]), "people": people, "roles": len(back),

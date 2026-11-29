@@ -38,6 +38,7 @@ class FakeMember:
         self.roles = [guild.role(GUILD), *(guild.role(one) for one in role_ids)]
         self.dms = []
         self.refuses = False
+        self.refuse_ids = set()
         self.edits = 0
         guild.members[user_id] = self
 
@@ -45,7 +46,7 @@ class FakeMember:
         return any(role.id == role_id for role in self.roles)
 
     async def remove_roles(self, *roles, reason=None):
-        if self.refuses:
+        if self.refuses or any(one.id in self.refuse_ids for one in roles):
             raise RuntimeError("missing permissions")
         await asyncio.sleep(0)
         self.edits += 1

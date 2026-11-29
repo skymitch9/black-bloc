@@ -103,7 +103,7 @@ async def test_remove_all_checked_takes_the_stored_roles_and_posts_one_notice_wi
     done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
     assert done.ok and (done.people, done.roles) == (1, 2)
     assert not one.wears(PRONOUN) and not one.wears(OTHER) and one.wears(HIGH)
-    assert one.edits == 1
+    assert one.edits == 2
     removed = await store.removals_of(bot.db, done.confirm_id)
     assert {(r["user_id"], r["role_id"], r["how"], r["removed_by"]) for r in removed} == {
         (1, PRONOUN, "plain", STAFF_ID),
@@ -339,5 +339,59 @@ async def test_after_the_audit_takes_the_last_timed_role_the_member_rule_no_long
     assert ma.left_by_member_rule(one, [MEMBER], [TIMED]) is True
     run_id = await ran(bot)
     await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
-    assert one.edits == 1
+    assert one.edits == 2
     assert ma.left_by_member_rule(one, [MEMBER], [TIMED]) is False
+
+
+async def test_a_refusal_of_one_role_keeps_the_record_of_the_role_that_did_come_off(bot):
+    one = FakeMember(bot.guild, 1, PRONOUN, OTHER)
+    run_id = await ran(bot)
+    one.refuse_ids = {OTHER}
+    done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
+    assert not one.wears(PRONOUN) and one.wears(OTHER)
+    assert [r["role_id"] for r in await store.removals_of(bot.db, done.confirm_id)] == [PRONOUN]
+    assert (done.people, done.roles) == (1, 1) and "Discord refused <@&201>" in done.said
+
+
+async def test_a_revert_discord_refuses_whole_can_be_pressed_again(bot):
+    one = FakeMember(bot.guild, 1, PRONOUN)
+    run_id = await ran(bot)
+    done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
+    one.refuses = True
+    failed = await act.revert(bot, bot.guild, STAFF_ID, done.confirm_id)
+    assert failed.code == act.REFUSED and not one.wears(PRONOUN)
+    assert (await store.get_confirm(bot.db, done.confirm_id))["reverted_at"] is None
+    assert await rows(bot, "role_audit.revert_failed")
+    one.refuses = False
+    assert (await act.revert(bot, bot.guild, STAFF_ID, done.confirm_id)).ok
+    assert one.wears(PRONOUN)
+
+
+async def test_reverting_a_timed_list_role_is_not_read_as_by_hand_and_asks_no_event(bot):
+    from black_bloc import timed_roles as timed
+
+    await timed.add(bot.db, GUILD, TIMED, "Runner")
+    one = FakeMember(bot.guild, 1, TIMED)
+    await grants.add_grant(bot.db, GUILD, 1, TIMED, grants.STAFF)
+    run_id = await ran(bot)
+    done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
+    was = type("Before", (), {"id": 1, "guild": bot.guild, "roles": list(one.roles)})()
+    await act.revert(bot, bot.guild, STAFF_ID, done.confirm_id)
+    after = type("After", (), {"id": 1, "guild": bot.guild, "roles": list(one.roles)})()
+    await RoleMenus(bot).on_member_update(was, after)
+    assert await rows(bot, "role.changed_by_hand") == []
+    cur = await bot.db.conn.execute("SELECT COUNT(*) AS n FROM timed_role_prompts")
+    assert (await cur.fetchone())["n"] == 0
+
+
+async def test_revert_opens_no_second_grant_when_one_was_given_meanwhile(bot):
+    FakeMember(bot.guild, 1, TIMED)
+    await grants.add_grant(bot.db, GUILD, 1, TIMED, grants.STAFF)
+    run_id = await ran(bot)
+    done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
+    await grants.add_grant(bot.db, GUILD, 1, TIMED, grants.MANUAL)
+    await act.revert(bot, bot.guild, STAFF_ID, done.confirm_id)
+    cur = await bot.db.conn.execute(
+        "SELECT COUNT(*) AS n FROM role_grants WHERE removed_at IS NULL AND role_id = ?", (TIMED,)
+    )
+    assert (await cur.fetchone())["n"] == 1
