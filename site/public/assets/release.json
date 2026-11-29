@@ -1,8 +1,5 @@
 {
-  "release": "v277",
-  "commit": "6157fb46",
-  "changed_features": [
-    "marathon",
-    "rolemenu"
-  ]
+  "release": "v278",
+  "commit": "9bcff356",
+  "changed_features": []
 }
