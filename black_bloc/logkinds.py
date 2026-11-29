@@ -331,6 +331,7 @@ ROUTINE: frozenset[str] = frozenset(
         "role_menu.wait_set",
         "role_menu.wait_would_remove",
         "role_audit.ran",
+        "role_audit.posted",
         "runs.added",
         "runs.edited",
         "runs.removed",
