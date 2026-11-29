@@ -1294,7 +1294,7 @@ def test_the_test_feature_is_the_one_the_logs_page_leaves_out_until_it_is_asked_
 
 
 def test_like_patterns_cover_every_head_of_a_feature():
-    assert set(heads_for("rolemenu")) == {"role", "role_menu", "rolemenu"}
+    assert set(heads_for("rolemenu")) == {"role", "role_menu", "role_audit", "rolemenu"}
     patterns = like_patterns("rolemenu")
     assert "role.%" in patterns and "web.role.%" in patterns
     assert like_patterns("core") == (

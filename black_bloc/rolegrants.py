@@ -31,6 +31,7 @@ BY_HAND = "by_hand"
 GIVEN_UP = "given_up"
 ENDED_BY_STAFF = "ended_by_staff"
 EVENT_DELETED = "event_deleted"
+ROLE_AUDIT = "role_audit"
 
 ADDED = "added"
 REMOVED = "removed"
@@ -455,6 +456,7 @@ __all__ = [
     "PENDING",
     "REMOVED",
     "REQUEST_STATUSES",
+    "ROLE_AUDIT",
     "SOURCES",
     "STAFF",
     "WITHDRAWN",

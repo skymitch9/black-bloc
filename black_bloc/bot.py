@@ -62,6 +62,7 @@ COGS: tuple[str, ...] = (
     "black_bloc.cogs.community.live_blocks",
     "black_bloc.cogs.moderation.sticky",
     "black_bloc.cogs.moderation.structure_backup",
+    "black_bloc.cogs.moderation.role_audit",
     "black_bloc.cogs.content.pb_feed",
     "black_bloc.cogs.content.bluesky",
     "black_bloc.cogs.content.points",

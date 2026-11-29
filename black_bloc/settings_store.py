@@ -12547,6 +12547,281 @@ KEY_MAX[RUNS_GENRE_MAX] = 5
 KEY_MIN[RUNS_PAGE_SIZE] = 25
 KEY_MAX[RUNS_PAGE_SIZE] = 500
 
+ROLE_AUDIT_MODE_KEY = "role_audit_mode"
+ROLE_AUDIT_MEMBER_ROLES_KEY = "role_audit_member_role_ids"
+ROLE_AUDIT_SKIP_ROLES_KEY = "role_audit_skip_role_ids"
+ROLE_AUDIT_CHANNEL_KEY = "role_audit_channel_id"
+ROLE_AUDIT_HOUR_KEY = "role_audit_hour"
+ROLE_AUDIT_STALE_KEY = "role_audit_stale_minutes"
+ROLE_AUDIT_DM_KEY = "role_audit_dm"
+ROLE_AUDIT_MODES = ("off", "on")
+ROLE_AUDIT_SETTINGS: dict[str, tuple[str, Any, str]] = {
+    ROLE_AUDIT_MODE_KEY: (
+        "enum",
+        "on",
+        "off or on. on — the default — lets staff open /roleaudit, runs the audit once a day at "
+        "role_audit_hour and posts the new people it finds; nothing is ever removed until staff "
+        "tick people and confirm. off lists nobody and posts nothing",
+    ),
+    ROLE_AUDIT_MEMBER_ROLES_KEY: (
+        "roles",
+        [],
+        "the member role: a person wearing one of these is never on the role audit. Blank lists "
+        "nobody at all",
+    ),
+    ROLE_AUDIT_SKIP_ROLES_KEY: (
+        "roles",
+        [],
+        "roles whose wearers the role audit never looks at, such as Staff. none by default",
+    ),
+    ROLE_AUDIT_CHANNEL_KEY: (
+        "channel",
+        None,
+        "where the role audit's daily post and the notice of each removal go; blank means "
+        "staff_channel_id",
+    ),
+    ROLE_AUDIT_HOUR_KEY: (
+        "int",
+        10,
+        "the hour of the day, 0 to 23 in default_timezone, in which the role audit runs by "
+        "itself; once a day, and only while the bot is up during that hour. 10 by default",
+    ),
+    ROLE_AUDIT_STALE_KEY: (
+        "int",
+        60,
+        "how many minutes a role audit list can be acted on; an older one is run again before "
+        "anything is removed. 60 by default",
+    ),
+    ROLE_AUDIT_DM_KEY: (
+        "bool",
+        False,
+        "whether a person is sent a DM naming the roles the role audit took off them. Off by "
+        "default",
+    ),
+}
+ROLE_AUDIT_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
+    "role_audit_title": ("Role audit", (), "the heading of the /roleaudit panel"),
+    "role_audit_run_line": (
+        "Listed {when} · {people} people · {roles} roles to remove",
+        ("when", "people", "roles"),
+        "the panel's line about the list it shows. It takes {when} {people} {roles}",
+    ),
+    "role_audit_person_line": (
+        "{member}: {roles}",
+        ("member", "roles"),
+        "one person on the list and the roles that would come off. It takes {member} {roles}",
+    ),
+    "role_audit_cant_line": (
+        "can't remove {roles}",
+        ("roles",),
+        "under a person, the roles Black Bloc cannot take off and why. It takes {roles}",
+    ),
+    "role_audit_empty_said": (
+        "Nobody without a member role wears a role Black Bloc could remove.",
+        (),
+        "the panel when the list is empty",
+    ),
+    "role_audit_kept_line": (
+        "Kept: {members}",
+        ("members",),
+        "the panel's line naming the people staff keep off the list. It takes {members}",
+    ),
+    "role_audit_page_line": (
+        "Page {page} of {pages}",
+        ("page", "pages"),
+        "the panel's page line when the list is longer than one page. It takes {page} {pages}",
+    ),
+    "role_audit_pick_placeholder": (
+        "Tick the people to act on",
+        (),
+        "the panel's picker of the people on this page",
+    ),
+    "role_audit_kept_placeholder": ("Kept people", (), "the panel's picker of the kept people"),
+    "role_audit_remove_button": ("Remove all checked", (), "the panel's remove button"),
+    "role_audit_keep_button": ("Keep", (), "the panel's button that keeps the ticked people"),
+    "role_audit_unkeep_button": (
+        "Stop keeping",
+        (),
+        "the panel's button that puts the ticked kept people back on the list",
+    ),
+    "role_audit_run_button": ("Run again", (), "the panel's button that runs the audit again"),
+    "role_audit_previous_button": ("Previous", (), "the panel's previous-page button"),
+    "role_audit_next_button": ("Next", (), "the panel's next-page button"),
+    "role_audit_open_button": ("Open the audit", (), "the daily post's button"),
+    "role_audit_revert_button": ("Revert", (), "the removal notice's button"),
+    "role_audit_confirm_question": (
+        "Remove {roles} roles from {people} people?",
+        ("roles", "people"),
+        "what staff confirm after Remove all checked. It takes {roles} {people}",
+    ),
+    "role_audit_confirm_yes": ("Remove them", (), "the confirm's yes button"),
+    "role_audit_confirm_no": ("Not now", (), "the confirm's way back"),
+    "role_audit_reason": (
+        "Black Bloc role audit: no member role",
+        (),
+        "the reason Discord's audit log shows for a role the audit took off",
+    ),
+    "role_audit_off_said": (
+        "The role audit is off, so nobody was listed. A Lead turns it on with role_audit_mode "
+        "on the Settings page or in /settings.",
+        (),
+        "the refusal while role_audit_mode is off",
+    ),
+    "role_audit_no_member_said": (
+        "The role audit lists nobody until role_audit_member_role_ids names the member role. "
+        "Set it on the Settings page or in /settings.",
+        (),
+        "the refusal while the member role is not set",
+    ),
+    "role_audit_not_chunked_said": (
+        "Discord has not sent Black Bloc the whole member list yet, so the audit did not run. "
+        "Try again in a minute.",
+        (),
+        "the refusal while the member list is still arriving",
+    ),
+    "role_audit_stale_said": (
+        "That list was older than {minutes} minutes, so nothing was removed. This one is fresh: "
+        "tick again and press Remove all checked.",
+        ("minutes",),
+        "what staff are told when the list was too old to act on. It takes {minutes}",
+    ),
+    "role_audit_nobody_said": ("Tick at least one person first.", (), "a press with nobody ticked"),
+    "role_audit_guard_said": (
+        "Test mode is on for the whole bot, so nothing was changed. The log has what would have "
+        "been.",
+        (),
+        "what staff are told while the bot's TEST_MODE guard is on",
+    ),
+    "role_audit_done_said": (
+        "Removed {roles} roles from {people} people.",
+        ("roles", "people"),
+        "what staff are told after a removal. It takes {roles} {people}",
+    ),
+    "role_audit_skipped_line": (
+        "{member}: skipped, {why}",
+        ("member", "why"),
+        "a ticked person nothing was taken from. It takes {member} {why}",
+    ),
+    "role_audit_failed_line": (
+        "{member}: Discord refused {roles}",
+        ("member", "roles"),
+        "roles Discord would not take off. It takes {member} {roles}",
+    ),
+    "role_audit_already_line": (
+        "{member}: already removed by {staff}",
+        ("member", "staff"),
+        "a person another press already took the roles from. It takes {member} {staff}",
+    ),
+    "role_audit_now_member_word": ("now a member", (), "why a ticked person was skipped"),
+    "role_audit_kept_word": ("kept", (), "why a ticked person was skipped"),
+    "role_audit_skip_role_word": ("wears a skipped role", (), "why a ticked person was skipped"),
+    "role_audit_left_word": ("left the server", (), "why a ticked person was skipped"),
+    "role_audit_nothing_left_word": (
+        "wears none of those roles now",
+        (),
+        "why a ticked person was skipped",
+    ),
+    "role_audit_managed_word": (
+        "managed by Discord or an app",
+        (),
+        "why a role cannot be removed",
+    ),
+    "role_audit_above_word": (
+        "above Black Bloc's own role",
+        (),
+        "why a role cannot be removed",
+    ),
+    "role_audit_notice_text": (
+        "{staff} removed {roles} roles from {people} people:\n{lines}",
+        ("staff", "roles", "people", "lines"),
+        "the staff notice of one removal, with Revert. It takes {staff} {roles} {people} {lines}",
+    ),
+    "role_audit_reverted_text": (
+        "{staff} reverted this: {roles} roles put back on {people} people.",
+        ("staff", "roles", "people"),
+        "the staff notice once Revert was pressed. It takes {staff} {roles} {people}",
+    ),
+    "role_audit_daily_text": (
+        "New on the role audit, without a member role:\n{lines}",
+        ("lines",),
+        "the daily post, sent only when someone new is on the list. It takes {lines}",
+    ),
+    "role_audit_dm_text": (
+        "Staff on **{guild}** took these roles off you because you do not have the member "
+        "role: {roles}.",
+        ("guild", "roles"),
+        "the DM a person gets while role_audit_dm is on. It takes {guild} {roles}",
+    ),
+    "role_audit_kept_said": (
+        "Kept: {members}. They stay off the list until someone presses Stop keeping.",
+        ("members",),
+        "what staff are told after Keep. It takes {members}",
+    ),
+    "role_audit_unkept_said": (
+        "No longer kept: {members}.",
+        ("members",),
+        "what staff are told after Stop keeping. It takes {members}",
+    ),
+    "role_audit_reverted_said": (
+        "Put back {roles} roles on {people} people.",
+        ("roles", "people"),
+        "what staff are told after Revert. It takes {roles} {people}",
+    ),
+    "role_audit_revert_done_said": (
+        "This was already reverted, so nothing changed.",
+        (),
+        "a second press of Revert",
+    ),
+    "role_audit_revert_passed_line": (
+        "{member}: {role} not put back, its end {date} has passed",
+        ("member", "role", "date"),
+        "a timed role Revert does not return. It takes {member} {role} {date}",
+    ),
+    "role_audit_revert_ended_line": (
+        "{member}: {role} not put back, its event has ended",
+        ("member", "role"),
+        "a timed role whose event ended before Revert. It takes {member} {role}",
+    ),
+    "role_audit_revert_left_line": (
+        "{member}: left the server, nothing put back",
+        ("member",),
+        "a person who left before Revert. It takes {member}",
+    ),
+    "role_audit_revert_gone_line": (
+        "{member}: {role} is not on the server any more",
+        ("member", "role"),
+        "a role deleted before Revert. It takes {member} {role}",
+    ),
+    "role_audit_revert_refused_line": (
+        "{member}: Discord refused to put back {roles}",
+        ("member", "roles"),
+        "roles Discord would not put back. It takes {member} {roles}",
+    ),
+    "role_audit_panel_footer": (
+        "This audit has gone quiet. Run /roleaudit again.",
+        (),
+        "the panel's footer once it times out",
+    ),
+}
+ROLE_AUDIT_DEFAULTS: dict[str, Any] = {
+    **{key: default for key, (_, default, _) in ROLE_AUDIT_SETTINGS.items()},
+    **{key: default for key, (default, _, _) in ROLE_AUDIT_WORDS.items()},
+}
+ROLE_AUDIT_KEYS: tuple[str, ...] = tuple(ROLE_AUDIT_DEFAULTS)
+KEY_TYPES.update({key: kind for key, (kind, _, _) in ROLE_AUDIT_SETTINGS.items()})
+KEY_TYPES.update({key: "text" for key in ROLE_AUDIT_WORDS})
+KEY_CHOICES[ROLE_AUDIT_MODE_KEY] = ROLE_AUDIT_MODES
+KEY_HELP.update({key: said for key, (_, _, said) in ROLE_AUDIT_SETTINGS.items()})
+KEY_HELP.update({key: said for key, (_, _, said) in ROLE_AUDIT_WORDS.items()})
+TEXT_CHECKS.update(
+    {key: checked_fields(fields) for key, (_, fields, _) in ROLE_AUDIT_WORDS.items()}
+)
+NAMESPACE_OVERRIDE.update({key: "rolemenu" for key in ROLE_AUDIT_KEYS})
+KEY_MIN[ROLE_AUDIT_HOUR_KEY] = 0
+KEY_MAX[ROLE_AUDIT_HOUR_KEY] = 23
+KEY_MIN[ROLE_AUDIT_STALE_KEY] = 1
+KEY_MAX[ROLE_AUDIT_STALE_KEY] = 1440
+
 COMMITTEE_ROLE_ID = 1316914599345262632
 VIEW_PAGE_WORDS: dict[str, str] = {
     "overview": "Overview",
@@ -13452,6 +13727,9 @@ class SettingsStore:
             return BLUESKY_DEFAULTS[key]
         if key in RUNS_DEFAULTS:
             value = RUNS_DEFAULTS[key]
+            return list(value) if isinstance(value, list) else value
+        if key in ROLE_AUDIT_DEFAULTS:
+            value = ROLE_AUDIT_DEFAULTS[key]
             return list(value) if isinstance(value, list) else value
         if key.endswith("_log_level"):
             return LEVEL_DEFAULT
