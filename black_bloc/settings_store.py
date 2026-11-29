@@ -12554,6 +12554,7 @@ ROLE_AUDIT_CHANNEL_KEY = "role_audit_channel_id"
 ROLE_AUDIT_HOUR_KEY = "role_audit_hour"
 ROLE_AUDIT_STALE_KEY = "role_audit_stale_minutes"
 ROLE_AUDIT_DM_KEY = "role_audit_dm"
+ROLE_AUDIT_NUDGE_KEY = "role_audit_site_nudge_over"
 ROLE_AUDIT_MODES = ("off", "on")
 ROLE_AUDIT_SETTINGS: dict[str, tuple[str, Any, str]] = {
     ROLE_AUDIT_MODE_KEY: (
@@ -12597,6 +12598,13 @@ ROLE_AUDIT_SETTINGS: dict[str, tuple[str, Any, str]] = {
         False,
         "whether a person is sent a DM naming the roles the role audit took off them. Off by "
         "default",
+    ),
+    ROLE_AUDIT_NUDGE_KEY: (
+        "int",
+        25,
+        "how many people the /roleaudit panel lists before it sends staff to the audit on the "
+        "website with a link; a longer list shows the line and the button, and the panel still "
+        "works. 0 always shows them. 25 by default",
     ),
 }
 ROLE_AUDIT_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
@@ -12797,6 +12805,22 @@ ROLE_AUDIT_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
         ("member", "roles"),
         "roles Discord would not put back. It takes {member} {roles}",
     ),
+    "role_audit_site_nudge_line": (
+        "{people} people are on this list — finish it on the website.",
+        ("people",),
+        "the panel's line when the list is longer than role_audit_site_nudge_over. It takes "
+        "{people}",
+    ),
+    "role_audit_site_button": (
+        "Finish on the website",
+        (),
+        "the panel's link to the audit on the website",
+    ),
+    "role_audit_re_applied_word": (
+        "Black Bloc puts it back by itself",
+        (),
+        "why a role the audit leaves alone is not removed: go-live and birthday roles",
+    ),
     "role_audit_panel_footer": (
         "This audit has gone quiet. Run /roleaudit again.",
         (),
@@ -12821,6 +12845,8 @@ KEY_MIN[ROLE_AUDIT_HOUR_KEY] = 0
 KEY_MAX[ROLE_AUDIT_HOUR_KEY] = 23
 KEY_MIN[ROLE_AUDIT_STALE_KEY] = 1
 KEY_MAX[ROLE_AUDIT_STALE_KEY] = 1440
+KEY_MIN[ROLE_AUDIT_NUDGE_KEY] = 0
+KEY_MAX[ROLE_AUDIT_NUDGE_KEY] = 1000
 
 COMMITTEE_ROLE_ID = 1316914599345262632
 VIEW_PAGE_WORDS: dict[str, str] = {

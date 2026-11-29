@@ -139,3 +139,54 @@ async def test_a_move_by_someone_no_longer_staff_is_refused(bot):
     interaction = FakeInteraction(bot, staff=False)
     await button(view, "Run again").callback(interaction)
     assert interaction.edits == [] and "staff only" in interaction.said[0]
+
+
+class Origin:
+    origin = "https://site.example"
+
+
+def links(view):
+    return [item for item in view.children if getattr(item, "url", None)]
+
+
+async def test_a_list_longer_than_the_nudge_says_so_and_links_to_the_audit_on_the_site(bot):
+    bot.settings = Origin()
+    await bot.store.set(GUILD, "role_audit_site_nudge_over", 2)
+    for user_id in (1, 2, 3):
+        FakeMember(bot.guild, user_id, PRONOUN)
+    interaction, view = await opened(bot)
+    lines = interaction.edits[-1]["embed"].description.splitlines()
+    assert lines[1] == "3 people are on this list — finish it on the website."
+    [link] = links(view)
+    assert link.url == "https://site.example/members.html#audit"
+    assert link.label == "Finish on the website"
+    assert "Remove all checked" in labels(view)
+
+
+async def test_a_list_at_the_nudge_or_under_draws_neither(bot):
+    bot.settings = Origin()
+    await bot.store.set(GUILD, "role_audit_site_nudge_over", 2)
+    for user_id in (1, 2):
+        FakeMember(bot.guild, user_id, PRONOUN)
+    interaction, view = await opened(bot)
+    assert "website" not in interaction.edits[-1]["embed"].description
+    assert links(view) == []
+
+
+async def test_the_nudge_words_are_settings_and_a_blank_origin_draws_no_link(bot):
+    bot.settings = type("Blank", (), {"origin": ""})()
+    await bot.store.set(GUILD, "role_audit_site_nudge_over", 0)
+    await bot.store.set(GUILD, "role_audit_site_nudge_line", "Go to the site ({people})")
+    FakeMember(bot.guild, 1, PRONOUN)
+    interaction, view = await opened(bot)
+    assert "Go to the site (1)" in interaction.edits[-1]["embed"].description
+    assert links(view) == []
+    assert rp.site_url(bot) is None
+
+
+async def test_the_default_nudge_is_25_so_the_30_person_list_carries_the_link(bot):
+    bot.settings = Origin()
+    for user_id in range(1, 31):
+        FakeMember(bot.guild, user_id, PRONOUN)
+    _, view = await opened(bot)
+    assert len(links(view)) == 1 and len(pickers(view)[0].options) == 25

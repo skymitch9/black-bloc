@@ -11,14 +11,26 @@ from . import role_audit_act as act
 from . import role_audit_store as store
 from .golive import parse_ts
 from .panels import Panel, answer, clamped, panel_minutes, retire, still_staff
+from .settings_store import ROLE_AUDIT_NUDGE_KEY
 
 PAGE = 25
 OPTION_LIMIT = 100
 PANEL_MINUTES_KEY = "rolemenu_panel_minutes"
+SITE_PAGE = "members.html"
+SITE_ANCHOR = "audit"
 
 
 def word(bot: Any, guild_id: int, key: str, limit: int | None = None, **fields: Any) -> str:
     return act.word(bot, guild_id, key, limit, **fields)
+
+
+def site_url(bot: Any) -> str | None:
+    origin = str(getattr(getattr(bot, "settings", None), "origin", "") or "").strip()
+    return f"{origin.rstrip('/')}/{SITE_PAGE}#{SITE_ANCHOR}" if origin else None
+
+
+def nudged(bot: Any, guild_id: int, people: list[Any]) -> bool:
+    return len(people) > int(bot.store.get(guild_id, ROLE_AUDIT_NUDGE_KEY))
 
 
 def removable_ids(one: dict[str, Any]) -> list[int]:
@@ -161,6 +173,12 @@ class AuditPanel(Panel):
             self.add_item(Move(label["role_audit_previous_button"], previous_page, row=3))
         if self.page < self.pages - 1:
             self.add_item(Move(label["role_audit_next_button"], next_page, row=3))
+        url = site_url(bot)
+        if url and nudged(bot, guild.id, self.people):
+            self.add_item(discord.ui.Button(
+                label=word(bot, guild.id, "role_audit_site_button", 80),
+                style=discord.ButtonStyle.link, url=url, row=4,
+            ))
 
     def embed(self, bot: Any, guild: Any) -> discord.Embed:
         roles = sum(len(removable_ids(one)) for one in self.people)
@@ -168,6 +186,9 @@ class AuditPanel(Panel):
         when = f"<t:{int(at.timestamp())}:R>" if at else str(self.run_row["ran_at"])
         lines = [word(bot, guild.id, "role_audit_run_line", when=when, people=len(self.people),
                       roles=roles)]
+        if nudged(bot, guild.id, self.people):
+            lines.append(word(bot, guild.id, "role_audit_site_nudge_line",
+                              people=len(self.people)))
         if not self.people:
             lines.append(word(bot, guild.id, "role_audit_empty_said"))
         for one in self.shown:
@@ -315,6 +336,8 @@ async def remove_picked(interaction: discord.Interaction, view: ConfirmRemove) -
 
 __all__ = [
     "PAGE",
+    "SITE_ANCHOR",
+    "SITE_PAGE",
     "AuditPanel",
     "ConfirmRemove",
     "KeptPick",
@@ -323,4 +346,5 @@ __all__ = [
     "fresh",
     "open_panel",
     "person_lines",
+    "site_url",
 ]

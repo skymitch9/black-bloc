@@ -42,7 +42,11 @@ SKIP_WORDS = {
     ra.LEFT: "role_audit_left_word",
     ra.NOTHING_LEFT: "role_audit_nothing_left_word",
 }
-CANT_WORDS = {ra.MANAGED: "role_audit_managed_word", ra.ABOVE: "role_audit_above_word"}
+CANT_WORDS = {
+    ra.MANAGED: "role_audit_managed_word",
+    ra.ABOVE: "role_audit_above_word",
+    ra.RE_APPLIED: "role_audit_re_applied_word",
+}
 REFUSALS = {
     OFF: "role_audit_off_said",
     ra.NO_MEMBER_ROLE: "role_audit_no_member_said",
