@@ -9,7 +9,7 @@ import aiosqlite
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 110
+SCHEMA_VERSION = 111
 
 APPLICATION_FORMS_COLUMNS = """    id                INTEGER PRIMARY KEY AUTOINCREMENT,
     guild_id          INTEGER NOT NULL,
@@ -184,6 +184,85 @@ CREATE TABLE IF NOT EXISTS timed_role_waits (
 CREATE UNIQUE INDEX IF NOT EXISTS timed_role_waits_one_open
     ON timed_role_waits(guild_id, user_id, role_id) WHERE state = 'waiting';
 CREATE INDEX IF NOT EXISTS timed_role_waits_by_state ON timed_role_waits(guild_id, state, until);
+
+CREATE TABLE IF NOT EXISTS role_audit_runs (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id INTEGER NOT NULL,
+    ran_at   TEXT    NOT NULL,
+    ran_by   INTEGER,
+    source   TEXT    NOT NULL,
+    people   INTEGER NOT NULL DEFAULT 0,
+    roles    INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS role_audit_runs_by_guild ON role_audit_runs(guild_id, id);
+
+CREATE TABLE IF NOT EXISTS role_audit_run_rows (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id   INTEGER NOT NULL,
+    guild_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    name     TEXT,
+    role_id  INTEGER NOT NULL,
+    verdict  TEXT    NOT NULL,
+    why      TEXT,
+    how      TEXT,
+    UNIQUE (run_id, user_id, role_id)
+);
+
+CREATE TABLE IF NOT EXISTS role_audit_confirms (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id          INTEGER NOT NULL,
+    run_id            INTEGER NOT NULL,
+    confirmed_by      INTEGER,
+    confirmed_at      TEXT    NOT NULL,
+    via               TEXT,
+    people            INTEGER NOT NULL DEFAULT 0,
+    roles             INTEGER NOT NULL DEFAULT 0,
+    notice_channel_id INTEGER,
+    notice_message_id INTEGER,
+    reverted_at       TEXT,
+    reverted_by       INTEGER
+);
+CREATE INDEX IF NOT EXISTS role_audit_confirms_by_guild ON role_audit_confirms(guild_id, id);
+
+CREATE TABLE IF NOT EXISTS role_audit_removals (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    confirm_id  INTEGER NOT NULL,
+    run_id      INTEGER NOT NULL,
+    guild_id    INTEGER NOT NULL,
+    user_id     INTEGER NOT NULL,
+    role_id     INTEGER NOT NULL,
+    how         TEXT    NOT NULL,
+    grants      TEXT,
+    removed_at  TEXT    NOT NULL,
+    removed_by  INTEGER,
+    returned    TEXT,
+    returned_at TEXT,
+    UNIQUE (run_id, user_id, role_id)
+);
+CREATE INDEX IF NOT EXISTS role_audit_removals_by_confirm ON role_audit_removals(confirm_id);
+
+CREATE TABLE IF NOT EXISTS role_audit_keeps (
+    guild_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    reason   TEXT,
+    kept_by  INTEGER,
+    kept_at  TEXT    NOT NULL,
+    PRIMARY KEY (guild_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS role_audit_announced (
+    guild_id     INTEGER NOT NULL,
+    user_id      INTEGER NOT NULL,
+    announced_at TEXT    NOT NULL,
+    PRIMARY KEY (guild_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS role_audit_days (
+    guild_id INTEGER PRIMARY KEY,
+    last_day TEXT    NOT NULL,
+    ran_at   TEXT    NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS golive_links (
     user_id        INTEGER PRIMARY KEY,
