@@ -184,7 +184,9 @@ class Ran(NamedTuple):
     people: list[ra.Person]
 
 
-async def run(bot: Any, guild: Any, *, by: Any = None, source: str = store.PANEL) -> Ran:
+async def run(
+    bot: Any, guild: Any, *, by: Any = None, source: str = store.PANEL, via: str = VIA_DISCORD
+) -> Ran:
     """The dry run: the list is computed and STORED, so what is acted on is what was shown."""
     code = await refused(bot, guild)
     if code is not None:
@@ -194,13 +196,14 @@ async def run(bot: Any, guild: Any, *, by: Any = None, source: str = store.PANEL
     await log_action(
         bot,
         guild,
-        "role_audit.ran",
+        kind_via("role_audit.ran", via),
         actor=by,
         details={
             "run_id": run_id,
             "source": source,
             "people": len(listed),
             "roles": sum(len(one.removable) for one in listed),
+            "via": via,
         },
     )
     return Ran(run_id, None, listed)

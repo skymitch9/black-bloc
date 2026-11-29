@@ -45,6 +45,7 @@ from .tools import (
     questions,
     raidtrain,
     requests,
+    role_audit,
     rolemenus,
     roles,
     runs,
@@ -198,6 +199,7 @@ def create_app(bot: Any, *, oauth_request: Any = None) -> FastAPI:
     app.include_router(sticky.build_router(bot))
     app.include_router(mod.build_router(bot))
     app.include_router(members.build_router(bot))
+    app.include_router(role_audit.build_router(bot))
     app.include_router(modmail.build_router(bot))
     app.include_router(modmail.build_member_router(bot))
     app.include_router(frontdoor.build_router(bot))

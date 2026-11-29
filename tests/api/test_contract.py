@@ -24,8 +24,10 @@ from black_bloc import (
     post_blocks,
     posts,
     questions_store,
+    role_audit_store,
     sticky,
 )
+from black_bloc import role_audit as ra
 from black_bloc import rolegrants as grants
 from black_bloc import timed_roles_waiting as timed_waits
 from black_bloc.api.auth import SESSION_COOKIE, SESSION_TTL_SECONDS, sign_session
@@ -313,6 +315,7 @@ def inbox_forum(guild, wf):
 TIMED_ROLE_ID = 44
 SPARE_ROLE_ID = 46
 TIMED_MEMBER_ID = 47
+ROLE_AUDIT_VERIFIED_ID = 48
 
 
 def seed_members(guild, wf) -> None:
@@ -325,6 +328,7 @@ def seed_members(guild, wf) -> None:
     guild.roles.append(wf.Role(TIMED_ROLE_ID, "Runner", position=1))
     guild.roles.append(wf.Role(SPARE_ROLE_ID, "Host", position=1))
     wf.member(guild, TIMED_MEMBER_ID, name="runs").roles.append(guild.get_role(TIMED_ROLE_ID))
+    guild.chunked = True
 
 
 
@@ -1069,7 +1073,8 @@ async def seed_world(client, web, guild, wf) -> dict:
     structure_old, structure_new = await seed_structure(db, guild_id)
     brackets = await seed_brackets(db, guild_id)
     points = await seed_points(db, guild_id)
-    return await seed_pbs(web, guild_id, wf.TEST_CHANNEL_ID) | brackets | points | {
+    role_audit = await seed_role_audit(web, guild_id, wf)
+    return await seed_pbs(web, guild_id, wf.TEST_CHANNEL_ID) | brackets | points | role_audit | {
         "sticky_channel_id": str(wf.OTHER_CHANNEL_ID),
         "sticky_paused_channel_id": str(wf.TEST_CHANNEL_ID),
         "board_channel_id": str(wf.VOICE_CHANNEL_ID),
@@ -1290,6 +1295,35 @@ async def seed_pbs(web, guild_id: int, rehearsal_id: int) -> dict:
         "pb_free_member_id": str(PB_FREE),
         "pb_opted_out_member_id": str(PB_OPTED_OUT),
         "pb_blocked_member_id": str(PB_BLOCKED),
+    }
+
+
+async def seed_role_audit(web, guild_id: int, wf) -> dict:
+    """A stored run with one listed person, one kept person, and one confirm Revert can reach."""
+    db = web.db
+    await web.store.set(guild_id, "role_audit_member_role_ids", [ROLE_AUDIT_VERIFIED_ID], by=7)
+    await web.store.set(guild_id, "role_audit_skip_role_ids", [wf.STAFF_ROLE_ID], by=7)
+    listed = ra.Person(
+        MEMBER_ID,
+        "ada",
+        (
+            ra.Verdict(wf.PLAIN_ROLE_ID, ra.REMOVABLE, how=ra.PLAIN),
+            ra.Verdict(wf.ADMIN_ROLE_ID, ra.CANT, ra.ABOVE),
+        ),
+    )
+    run_id = await role_audit_store.save_run(db, guild_id, [listed], ran_by=7)
+    await role_audit_store.keep(db, guild_id, PING_MEMBER_ID, by=7, reason="side account")
+    confirm_id = await role_audit_store.add_confirm(db, guild_id, run_id, by=7, via="website")
+    await role_audit_store.claim_removal(
+        db, confirm_id=confirm_id, run_id=run_id, guild_id=guild_id, user_id=MEMBER_ID,
+        role_id=wf.PLAIN_ROLE_ID, how=ra.PLAIN, by=7,
+    )
+    await role_audit_store.set_counts(db, confirm_id, 1, 1)
+    return {
+        "role_audit_run_id": str(run_id),
+        "role_audit_member_id": str(MEMBER_ID),
+        "role_audit_kept_id": str(PING_MEMBER_ID),
+        "role_audit_confirm_id": str(confirm_id),
     }
 
 
