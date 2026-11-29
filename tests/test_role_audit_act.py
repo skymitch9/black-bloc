@@ -331,6 +331,26 @@ async def test_a_re_applied_role_is_excluded_by_its_key(bot):
     assert one.wears(LIVE) and not one.wears(PRONOUN)
 
 
+async def test_the_marathon_role_comes_off_plainly_and_revert_puts_it_back(bot):
+    await bot.store.set(GUILD, "marathon_role_id", FAN)
+    one = FakeMember(bot.guild, 1, FAN)
+    run_id = await ran(bot)
+    [stored] = (await store.run_people(bot.db, run_id))[0]["rows"]
+    assert (stored["verdict"], stored["how"]) == ("removable", "plain")
+    done = await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
+    assert not one.wears(FAN)
+    assert [r["how"] for r in await store.removals_of(bot.db, done.confirm_id)] == ["plain"]
+    assert (await act.revert(bot, bot.guild, STAFF_ID, done.confirm_id)).ok
+    assert one.wears(FAN)
+    assert [r["returned"] for r in await store.removals_of(bot.db, done.confirm_id)] == [
+        store.RETURNED
+    ]
+
+
+async def test_the_go_live_and_birthday_roles_stay_excluded_and_the_marathon_role_does_not():
+    assert act.RE_APPLIED_KEYS == ("golive_live_role_id", "birthday_role_id")
+
+
 async def test_after_the_audit_takes_the_last_timed_role_the_member_rule_no_longer_names_them(bot):
     from black_bloc import marathon_announce as ma
 

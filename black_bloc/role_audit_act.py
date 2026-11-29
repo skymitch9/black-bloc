@@ -19,7 +19,6 @@ from .actionlog import log_action
 from .golive import parse_ts
 from .logkinds import VIA_DISCORD, kind_via
 from .settings_store import (
-    MARATHON_ROLE_ID,
     ROLE_AUDIT_CHANNEL_KEY,
     ROLE_AUDIT_DEFAULTS,
     ROLE_AUDIT_DM_KEY,
@@ -35,7 +34,7 @@ ON = "on"
 OFF = "off"
 LOCKS_ATTR = "_role_audit_locks"
 NOTICE_LIMIT = 2000
-RE_APPLIED_KEYS: tuple[str, ...] = ("golive_live_role_id", "birthday_role_id", MARATHON_ROLE_ID)
+RE_APPLIED_KEYS: tuple[str, ...] = ("golive_live_role_id", "birthday_role_id")
 SKIP_WORDS = {
     ra.NOW_MEMBER: "role_audit_now_member_word",
     ra.KEPT: "role_audit_kept_word",
