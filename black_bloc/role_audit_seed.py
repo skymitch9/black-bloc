@@ -73,7 +73,7 @@ async def seed_guild(bot: Any, guild_id: int) -> dict[str, Any]:
             await log_action(
                 bot,
                 discord.Object(id=int(guild_id)),
-                MIGRATED_KIND,
+                "settings.migrated",
                 details={"build": BUILD, "copied": copied},
             )
         except Exception as exc:
