@@ -4,7 +4,9 @@
 > the owner's six answers (chat, Sun 2026-11-29 09:19–09:27 Phoenix) and a read-only dry run of the live server at
 > 00:49 the same day. ⚠️ **NOT checked:** what Discord changed in onboarding, how Member is granted today, the 64
 > members whose Member status the top-5 API read could not show, anything in Discord. Secret NAMES only.
-> **State: 📐 DESIGNED, NOT built.**
+> **State: 🔨 BUILT on branch `role-audit` (part 1, core + Discord), NOT merged, NOT deployed** — 2026-11-29.
+> Part 2 (API + site) is not started. What the build decided, what it found and what it did NOT verify:
+> [§ Built](#built--part-1-branch-role-audit-2026-11-29) at the foot.
 
 ## The ask
 
@@ -50,18 +52,21 @@ Per role a listed person wears:
 The audit refuses to run (and says so) while the guild's member cache is not complete (`guild.chunked` false):
 a partial cache would list people as roleless or miss them.
 
-## Modes — `role_audit_mode` (`off` / `shadow` / `on`), ships `shadow`
+## Modes — `role_audit_mode` (`off` / `on`), ships `on`
 
-`shadow` reads *test* everywhere (`mode_words.py`, [`shadow-one-meaning-design.md`](shadow-one-meaning-design.md)).
+Owner, Sun 2026-11-29 09:3x, verbatim: *"I don't think we need a test mode if it requires a staff confirmation"*
+(logged on `main` in `docs/TODO.md`, `71955b4f`). There is no `shadow` value, no *test* reading and no rehearsal
+copy: the staff confirm of a shown list is the safeguard.
 
 | Mode | List (panel, site) | Daily post | Remove all checked |
 |---|---|---|---|
 | off | refuses: the audit is off | none | not rendered |
-| shadow (test) | shown | to the test channel, as every rehearsal copy goes | **removes nothing**; writes one `role_audit.would_remove` log row naming what it would take, and says so |
-| on | shown | to `role_audit_channel_id` | removes |
+| on | shown | to `role_audit_channel_id` (blank ⇒ `staff_channel_id`) when someone new is listed | removes, after the confirm |
 
-Additionally the repo-wide guard (`bot.guard`, `TEST_MODE`) keeps its meaning: under it nothing is removed, as in
-`handed_roles.take_back`. Going from `shadow` to `on` is the OWNER's switch, after Pop's yes. Nobody else flips it.
+The repo-wide guard (`bot.guard`, `TEST_MODE`) keeps its meaning: under it nothing is removed or put back, as in
+`handed_roles.take_back`; the act writes `role_audit.would_remove` / `role_audit.would_revert` and says so. The
+audit still lists nobody until `role_audit_member_role_ids` is set, so shipping `on` with that key blank lists and
+posts nothing.
 
 ## The action taken equals the action shown
 
@@ -105,7 +110,7 @@ Nobody at all ⇒ nothing.
 - **Discord:** ONE command (follow the repo's panel pattern, staff-only, ephemeral): the stored/fresh list, paged;
   a multi-select of the people on the page (max 25 per page) as the checkbox list; *Remove all checked*; *Keep*
   and *Stop keeping* for the selection; *Run again*. Buttons render only when valid (no remove button when the
-  mode is off; in test it reads as a rehearsal).
+  mode is off).
 - **Site:** a section on the Members page (or its own page if the Members page pattern does not fit — the build
   decides and records why): real checkboxes, one row per person with the roles that would come off and the ones
   that can't, *Remove all checked*, *Keep*, the kept list, the removal history with *Revert*.
@@ -115,14 +120,14 @@ Nobody at all ⇒ nothing.
 
 | Key | Type | Default |
 |---|---|---|
-| `role_audit_mode` | enum off/shadow/on | `shadow` |
+| `role_audit_mode` | enum off/on | `on` (owner, 2026-11-29: no test mode) |
 | `role_audit_member_role_ids` | roles | blank at ship ⚠️ (see below) |
 | `role_audit_skip_role_ids` | roles | blank at ship ⚠️ |
 | `role_audit_channel_id` | channel | blank ⇒ the repo's usual staff-notice home |
 | `role_audit_hour` | int 0–23 | 10 |
 | `role_audit_stale_minutes` | int | 60 |
 | `role_audit_dm` | bool | false |
-| every posted word (daily post title/line, button labels, the confirm notice, the test-mode line, the DM text, each refusal) | text | sensible, short |
+| every posted word (daily post title/line, button labels, the confirm notice, the guard line, the DM text, each refusal) | text | sensible, short |
 
 ⚠️ Role ids cannot be hard-coded defaults for every guild. If the registry has a per-guild seeding pattern the
 build uses it to seed Member / Staff by the conductor's migration note; otherwise the keys ship blank and the
@@ -144,3 +149,77 @@ conductor reports that the owner sets two keys on the site (Member `107374105456
 1. **Core + Discord** (branch `role-audit`): rule, storage, migration, mode, daily run, panel, settings, logs.
    Shippable alone.
 2. **API + site** (branch `role-audit-site`, after 1 merges): routes, contract, mock, the Members section.
+
+## Built — part 1, branch `role-audit` (2026-11-29)
+
+Off `main` `f270600b`. Core + Discord only; no API route, no site page (part 2). Code notes: `code-notes.md` ▸
+*The role audit*.
+
+**Modules.** `role_audit.py` (the pure rule) · `role_audit_store.py` (schema **111** tables) · `role_audit_act.py`
+(run, confirm, revert, keep, stop keeping) · `role_audit_daily.py` · `role_audit_buttons.py` (Revert, Open — restart
+safe) · `role_audit_panel.py` · `cogs/moderation/role_audit.py` (`/roleaudit`, the daily loop). Log head
+`role_audit.*`, filed under the `rolemenu` feature (Role menus logs, `rolemenu_log_level`).
+
+**Schema 111.** `role_audit_runs`, `role_audit_run_rows` (one per person × role, with verdict / why / how),
+`role_audit_confirms` (one per press; notice ids; `reverted_at` claimed once), `role_audit_removals` (UNIQUE run ×
+person × role, so one run takes a role once however many presses; the grants it closed as JSON; `returned` state),
+`role_audit_keeps`, `role_audit_announced`, `role_audit_days`. All `CREATE TABLE IF NOT EXISTS`: a schema-110 file
+gains them at boot.
+
+**The roles the audit excludes because the bot puts them back** (from their keys, read at every run):
+
+| Key | Who puts it back |
+|---|---|
+| `golive_live_role_id` | go-live, every time the person goes live |
+| `birthday_role_id` | birthdays, on the person's day |
+| `marathon_role_id` | ⚠️ NOT the bot: the Marathon role block is a button the MEMBER presses (`cogs/content/marathon_role.py`). Excluded as the design says, but it means a non-Member keeps the Marathon role and can press it back on. Owner's call whether it leaves this list |
+
+**How each removable role comes off** — every edit is first written into `rolegrants.remember_change`, so
+`RoleMenus.on_member_update` reads it as ours and never logs `role.changed_by_hand` or closes grants as `by_hand`:
+
+| Role | Off | Revert |
+|---|---|---|
+| in `pings.owned_role_ids` (fan roles, Events, raid train) | `pings.wear(..., add=False)`, one per role | `pings.wear(..., add=True)` |
+| an open `role_grants` row for that person × role | one `member.remove_roles` with the rest; EVERY open grant for the pair closed with the new end reason `role_audit`; open waits end (`wait_came_off`), unattached by-hand posts retire | the role back, and a grant per closed one with its ORIGINAL source, giver, end and event; a grant whose end has passed, or whose event has ended, is not returned and the answer says so |
+| anything else | one `member.remove_roles(*roles)` per person, reason `role_audit_reason` | `member.add_roles` |
+
+**Keep-sets this new remover reads (checklist 50, inverted).** Honoured: `role_audit_skip_role_ids`, Keep rows,
+the member role, managed / above-the-bot roles, the re-applied keys. Deliberately NOT honoured, because the owner's
+Q1 is *every role a non-Member wears*: `timed.keepers` (an open event still holding the role), `waits.pairs` (a
+role waiting for an event — the wait is ENDED instead), `held_elsewhere`. A Member is never touched by any of this.
+
+**Decisions the design left to the build:**
+
+1. The daily run fires only while the guild-local hour EQUALS `role_audit_hour`, once a day (`role_audit_days`);
+   a bot that is down for that whole hour skips that day. Reason: the design says *at* the hour, *not at boot*.
+2. A refused daily run (no member role, member list not complete) is silent and does NOT stamp the day, so the next
+   tick in the same hour tries again.
+3. Only the DAILY run reads and writes the announced set; a panel run never does.
+4. A not-chunked guild gets one `guild.chunk()` before the refusal.
+5. *Remove all checked* shows a Yes / Keep it card on the panel (the count of people and roles) before acting.
+6. *Keep* from Discord takes no reason (no modal); the store and `act.keep(reason=…)` carry one for the site.
+7. The panel's timeout reads `rolemenu_panel_minutes`; no new minutes key.
+8. A Discord refusal deletes the claimed removal row: a removal row is a role that really came off.
+9. Keys are filed in the `rolemenu` settings namespace (the namespace count is pinned at 25).
+10. One staff notice per confirm with at least one removal; a press that removed nothing posts nothing.
+
+**Known interactions, checked:**
+
+- **Member rule.** After the audit takes a person's last timed role, `left_by_member_rule` is False for them
+  (tested), so `not_ours` no longer lists them: a marathon run that matches them would count them as BaF again
+  unless another rule (an opt-out role) still holds. The flip fires `member_rule_flipped` → one full
+  `role_rematch` PER PERSON whose standing flipped (non-pings roles come off in one edit per person, so one
+  `on_member_update` each; pings roles are one edit each but are not timed roles). NOT batched: the events arrive
+  from the gateway after the act returns. Known edge, cost = N rematches for N people.
+- **`timed_roles_by_hand.py` / `on_member_update`.** The audit's removals and Revert's re-adds are remembered as
+  ours (tested by driving `RoleMenus.on_member_update` with the before/after member: no `role.changed_by_hand`).
+- **`handed_roles.py`.** The audit writes no pings-ledger row; `handed_roles.held` requires the role to be worn, so
+  after the audit takes a pings role it is no longer held, and after Revert it is held again (tested). The two do
+  not share a lock: a pings-off take-back running in the same second as a confirm could both act on one pair (the
+  second remove is a no-op at Discord; both could log it). Known edge, not fixed.
+
+**NOT built:** the API routes, the Members section and every site surface (part 2); a `/settings` mode-list entry
+(`FEATURE_MODES`) — the keys are reachable through the rolemenu group; `/roleaudit` is not hidden when off (it
+answers the off refusal). **NOT verified:** anything against Discord (a real member cache, `guild.chunked` on the
+live gateway, a real `remove_roles` with several roles, the 25-option select and button rows as the client draws
+them), the mock's page (no page reads these keys yet), modal limits (there is no modal).

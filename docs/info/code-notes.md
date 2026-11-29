@@ -1,5 +1,6 @@
 ﻿# Code notes — the comments the source no longer carries
 
+> **2026-11-29 — one section APPENDED, nothing re-keyed**: *The role audit* (branch `role-audit`, off `main` `f270600b`); keyed by LINE at that branch. It added ~280 lines to `settings_store.py` after the runs block and ~80 to the SCHEMA in `storage/db.py`, so earlier rows below those points sit lower — trust the anchor text. Before that:
 > **2026-11-24 — one section APPENDED, nothing re-keyed**: *The member rule* (branch `member-rule`, off `main` `1b2a8e8b`); keyed by LINE at that branch. It added ~50 lines above `held_role` in `marathon_announce.py` and ~40 above `baf_rule` in `cogs/content/marathon_announce.py`, so earlier rows below those points sit lower — trust the anchor text. Before that:
 > **2026-11-14 — one section APPENDED, nothing re-keyed**: *Pick the event later* (branch `pick-later`, off `main` `32545928`); keyed by LINE at that branch. It added ~170 lines to `cogs/community/role_menus.py`, so dispatch A/B rows there sit up to ~100 lines lower — trust the anchor text. Before that:
 > **2026-11-14 — one section APPENDED, nothing re-keyed**: *Timed roles per event, dispatch B* (branch `timed-roles`, after A); keyed by LINE at that branch. B rewrote `api/tools/rolemenus.py` whole and moved rows in `cogs/community/role_menus.py` by up to ~40 lines (the dispatch-A rows below `add_timed_role` sit lower — trust the anchor text); A's two stopgap rows at the foot of its section describe code that is gone. Before that:
@@ -11322,3 +11323,27 @@ Design: [`event-roles-design.md`](event-roles-design.md) §8 and §8.9 (every de
 | `black_bloc/cogs/community/role_menus.py:1453` `marathon_member_rule` | Lazy import: `cogs/content/marathon` already imports this module at load. |
 | `black_bloc/api/tools/optouts.py:40` `marathon_chips` | Reads `not_ours_of` instead of computing the opt-out holders itself, so the member rule reaches the Opted out list. |
 | `site/mock/server.mjs:9887` `marathonLeftByMemberRule` · `:9910` `marathonMemberRule` | The mock's copies; reads `ROSTER[].role_ids` and `state.timedRoles` (checklist 49). The seed key is blank, so the mock's people do not move. |
+
+## The role audit — `role-audit` (keyed by LINE at that branch)
+
+| Where | Why |
+|---|---|
+| `black_bloc/role_audit.py:93` `verdict_of` | The design's table in order: `@everyone` dropped, managed and at-or-above the bot's top role are *can't*, a re-applied key is *excluded*, then pings before a grant before plain. A grant is per (person, role): the same role is plain for someone with no open grant. |
+| `black_bloc/role_audit.py:144` `refusal` | A blank member key is its own refusal, never "everyone"; `guild.chunked` missing reads as not chunked. |
+| `black_bloc/role_audit.py:163` `recheck` | At the click: left, now a member, a skip role, kept, in that order; then only the STORED removable roles still worn and still removable (a role that became managed or rose above the bot is dropped). |
+| `black_bloc/role_audit_act.py:38` `RE_APPLIED_KEYS` | The roles the bot itself puts back. `marathon_role_id` is a member-pressed toggle, kept here because the design named it — see the design doc's *Built* table. |
+| `black_bloc/role_audit_act.py:85` `audit_lock` | Outermost, one per guild; `rm.guild_lock` is taken INSIDE it only around each person's Discord edit, and nothing that takes `rm.guild_lock` is called while it is held (it is not re-entrant). |
+| `black_bloc/role_audit_act.py:163` `refused` | One `guild.chunk()` before refusing a short cache. |
+| `black_bloc/role_audit_act.py:233` `_remove` | Every edit is `remember_change`d first and `forget_change`d on failure, so `RoleMenus.on_member_update` reads it as ours (no `role.changed_by_hand`, no grant closed as `by_hand`). Non-pings roles come off in ONE `remove_roles` per person, so a member-rule flip is one `on_member_update`, one rematch. |
+| `black_bloc/role_audit_act.py:261` `take_from` | The removal rows are claimed (UNIQUE run × person × role) BEFORE the edit; a refused role's row is deleted. Every open grant of the pair closes with `grants.ROLE_AUDIT`, open waits end through `wait_came_off`, by-hand posts retire. |
+| `black_bloc/role_audit_act.py:346` `remove_checked` | Named so because `panels.confirm` is the one `confirm` in the tree (`test_panels`). Refusals, then the stale check and the re-check, all inside the lock; the guard branch logs `would_remove` and touches nothing. |
+| `black_bloc/role_audit_act.py:381` `_confirm` | A person another press already took from in this run says *already removed by*; the record and log row come before the notice and the DM (checklist 12). |
+| `black_bloc/role_audit_act.py:447` `notice_target` | `role_audit_channel_id`, else `staff_channel_id`, through `rm.card_target` so the guard's test channel stands in. |
+| `black_bloc/role_audit_act.py:518` `restorable` | A timed role returns only with a grant whose end is still ahead and whose event (if any) has not ended; otherwise the removal row says `passed` or `ended`. |
+| `black_bloc/role_audit_act.py:587` `regrant` | The ORIGINAL source, giver, end and event; an IntegrityError is the one-open-grant-per-event index saying someone re-gave it meanwhile. |
+| `black_bloc/role_audit_store.py:117` `claim_revert` | Claimed before anything is put back: a confirm is reverted once, and a second press says so. |
+| `black_bloc/role_audit_daily.py:68` `run_daily` | Only while the local hour EQUALS `role_audit_hour`; a refusal does not stamp the day. Only this run touches the announced set, forgetting people off the list before deciding who is new, and adding them only after the post went out. |
+| `black_bloc/role_audit_panel.py:117` `AuditPanel` | `draw` renders only valid moves: no picker for an empty page, no Remove while off, no Stop keeping with nobody kept, paging only past 25. |
+| `black_bloc/role_audit_panel.py:205` `fresh` | Every move that changes the list re-runs and redraws from what was STORED, so the panel always shows the run the next click acts on. |
+| `black_bloc/role_audit_buttons.py:37` `RevertButton` | `SafeDynamicItem`s registered at `cog_load`, so the notice's Revert and the daily post's Open survive a restart. |
+| `black_bloc/settings_store.py:12558` `ROLE_AUDIT_SETTINGS` · `:12602` `ROLE_AUDIT_WORDS` | Filed under the `rolemenu` namespace: the namespace count is pinned at 25. The confirm's way back ships *Not now* because `"Keep it"` is written out only in `panels.py`. |
