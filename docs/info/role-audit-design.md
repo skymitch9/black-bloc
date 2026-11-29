@@ -4,9 +4,11 @@
 > the owner's six answers (chat, Sun 2026-11-29 09:19–09:27 Phoenix) and a read-only dry run of the live server at
 > 00:49 the same day. ⚠️ **NOT checked:** what Discord changed in onboarding, how Member is granted today, the 64
 > members whose Member status the top-5 API read could not show, anything in Discord. Secret NAMES only.
-> **State: 🔨 BUILT on branch `role-audit` (part 1, core + Discord), NOT merged, NOT deployed** — 2026-11-29.
-> Part 2 (API + site) is not started. What the build decided, what it found and what it did NOT verify:
-> [§ Built](#built--part-1-branch-role-audit-2026-11-29) at the foot.
+> **State: part 1 (core + Discord) merged to `main` (`24e08fdc`), NOT deployed. Part 2 (items A–E: seed, rules
+> post, site nudge, Marathon role removable, API + site) 🔨 BUILT on branch `role-audit-site`, NOT merged, NOT
+> deployed** — 2026-11-29. What each build decided, found and did NOT verify:
+> [§ Built — part 1](#built--part-1-branch-role-audit-2026-11-29) and
+> [§ Built — part 2](#built--part-2-branch-role-audit-site-2026-11-29) at the foot.
 
 ## The ask
 
@@ -44,7 +46,7 @@ Per role a listed person wears:
 | `@everyone` | ignored |
 | managed (bot, booster, integration) | shown as *can't remove*, never attempted |
 | at or above the bot's top role | shown as *can't remove*, never attempted |
-| one the bot re-applies by itself (go-live live role, birthday role, marathon role) | excluded — the feature would put it back; the build finds each from its settings key and lists them in this doc |
+| one the bot re-applies by itself (go-live live role, birthday role; ~~marathon role~~ — removable since part 2 D, 2026-11-29, `role-audit-site`: it is a member-pressed button role, not bot-re-applied) | excluded — the feature would put it back; the build finds each from its settings key and lists them in this doc |
 | a pings role | removable, through the pings path (`pings.wear(..., add=False)`) so the pings ledger agrees |
 | a timed-roles grant (`rolegrants`) | removable, through the grant's own end path (`grants.end_grant`, a new end reason for the audit) so the grant is closed, not left "held" |
 | any other role | removable, plain `member.remove_roles` with an audit reason |
@@ -172,7 +174,7 @@ gains them at boot.
 |---|---|
 | `golive_live_role_id` | go-live, every time the person goes live |
 | `birthday_role_id` | birthdays, on the person's day |
-| `marathon_role_id` | ⚠️ NOT the bot: the Marathon role block is a button the MEMBER presses (`cogs/content/marathon_role.py`). Excluded as the design says, but it means a non-Member keeps the Marathon role and can press it back on. Owner's call whether it leaves this list |
+| ~~`marathon_role_id`~~ | ~~⚠️ NOT the bot: the Marathon role block is a button the MEMBER presses (`cogs/content/marathon_role.py`). Excluded as the design says, but it means a non-Member keeps the Marathon role and can press it back on. Owner's call whether it leaves this list~~ — **REMOVED from this list by part 2 D** (owner, 2026-11-29: `marathon_role_id` is REMOVABLE; branch `role-audit-site` `ae709da6`). It comes off plainly; see Built — part 2 |
 
 **How each removable role comes off** — every edit is first written into `rolegrants.remember_change`, so
 `RoleMenus.on_member_update` reads it as ours and never logs `role.changed_by_hand` or closes grants as `by_hand`:
@@ -252,3 +254,99 @@ will follow them which it won't. Make the list unable to be edited or that'll be
 | C | A long list sends staff to the site | when the list is longer than `role_audit_site_nudge_over` (int, default 25) the Discord panel says so and carries a LINK button to the audit on the site. The words are settings keys. The panel still works |
 | D | `marathon_role_id` is REMOVABLE | part 1 excluded it because this doc wrongly named it as bot-re-applied; it is a member-pressed button role. Q1 is every role. It comes off through its owning path if it has one. `golive_live_role_id` and `birthday_role_id` stay excluded |
 | E | API + site | staff-gated routes for: the current/stored run, run again, remove checked, keep / stop keeping, the kept list, the removal history, revert. Site: real checkboxes, one row per person with the roles that come off and the ones that can't, *Remove all checked* with a confirm, *Keep*, the kept list, the history with *Revert*. Contract + mock + labels |
+
+## Built — part 2, branch `role-audit-site` (2026-11-29)
+
+Off `main` `9bcff356` (part 1 merged). Items A–E above. Code notes: `code-notes.md` ▸ *The role audit, part 2*.
+
+**A — the seed.** `role_audit_seed.py`, called from `bot.py` `_seed_role_audit` after the boot migrations and
+before `_load_cogs` (so before the audit cog's first daily tick); a failure logs and never stops the boot.
+Schema **112** adds `role_audit_seeds(guild_id, seeded_at, copied)`. Every guild with any settings row not yet in
+that table is looked at once: `role_audit_skip_role_ids` ← `marathon_optout_role_ids`, then
+`role_audit_member_role_ids` ← `marathon_member_role_ids`, each only when the audit key was never stored and the
+marathon value is non-blank; the guild is marked whatever was copied, and one `settings.migrated` row
+(`build: role-audit-seed`) names what was copied. Live, the next boot should copy Member and Staff (NOT verified:
+the live settings were not read).
+
+**The re-applied roles now** (read at every run, and named in the rules post):
+
+| Key | Who puts it back |
+|---|---|
+| `golive_live_role_id` | go-live, every time the person goes live |
+| `birthday_role_id` | birthdays, on the person's day |
+
+**D — the Marathon role.** Removable. Its owning path records nothing besides a `marathon.role_joined/left` log
+row (no table holds a press), so it comes off and goes back through the plain path (`remember_change`, one
+`remove_roles`, Revert `add_roles`). Nothing else has to stay consistent.
+
+**B — the rules post: `/roleaudit rules:True`.** An optional boolean on the one command, not a subcommand: the repo
+pins ZERO command groups (`tests/test_bot.py`), and a group would make bare `/roleaudit` stop working. Staff gate
+first; refuses privately (the audit's own off / no-member-role words) while the audit is off or the member key is
+blank; asks the TEST_MODE guard; then posts publicly in that channel with no mentions. ⚠️ **The text is not a
+settings key and has no site editor** (owner order, quoted above). Sentences, each built from live state and
+each tied to a test in `tests/test_role_audit_rules.py`: who is looked at (member roles by name, bots excepted) ·
+who is never on it (skip roles by name; absent when blank) · the daily hour and time zone, posting only when
+someone new is listed · nothing removed until staff tick and confirm, only the shown roles, only from someone
+still without a member role, a list older than `role_audit_stale_minutes` run again first · the roles that never
+come off (managed, at or above the bot, the re-applied roles above by name) · Keep · Revert (once; a timed role
+only while its time and event have not run out) · DM on / off. Long role lists shrink to "N more" to stay inside
+2000 characters.
+
+**C — the nudge.** `role_audit_site_nudge_over` (int, 25, 0–1000): a list of MORE than that many people shows
+`role_audit_site_nudge_line` (`{people}`) under the run line and a link button `role_audit_site_button` to
+`<SITE_ORIGIN>/members.html#audit`. A blank origin draws no button. The panel still pages and works.
+
+**E — API** (`black_bloc/api/tools/role_audit.py`, all under `staff_dependency`; reads add the read bucket,
+writes go through `writer_dependency` and pass `via=website` to the shared act, so each write leaves ONE
+`web.role_audit.*` row and the route `note()`s nothing):
+
+| Method | Path | Answers |
+|---|---|---|
+| GET | `/api/role-audit` | `mode`, `refusal` (`{code, message}` or null, read without writing or asking Discord), `run` (id, ran_at, ran_by(_name), source, stale, people, roles; null before any run), `people` (user_id, name, here, avatar, `remove` [role_id, role_name, color, how], `cant` [… why, why_said], can't and excluded both) |
+| GET | `/api/role-audit/kept` | user_id, name, here, avatar, reason, kept_by(_name), kept_at |
+| GET | `/api/role-audit/history` | per confirm that took anything, newest 50: confirm_id, run_id, confirmed_by(_name), confirmed_at, via, people, roles, reverted_at, reverted_by_name, `removals` [person, role, how, returned] |
+| POST | `/api/role-audit/run` | a new stored run (source `site`), answered as the GET |
+| POST | `/api/role-audit/remove` | `{run_id, user_ids}` → `remove_checked` → ok, message, confirm_id, people, roles |
+| POST | `/api/role-audit/keep` | `{user_ids, reason?}` (reason cut at 200) |
+| POST | `/api/role-audit/unkeep` | `{user_ids}` |
+| POST | `/api/role-audit/history/{confirm_id}/revert` | `revert` |
+
+Refusals in words: off / no member role / stale run / already reverted / TEST_MODE guard → 409, nobody ticked →
+400, the member list still arriving → **503** (an outage, never a permission word), a Revert Discord refused whole
+→ 502. A press that skipped everyone is a 200 with `ok: false` and its lines.
+
+**E — site.** A **Role audit** chip on the Members page, deep link **`members.html#audit`** (the Members page
+already switches whole views by chip, Opted out and Counted in, so a fourth view fits; no new page). Three cards:
+the list (run time and by whom, counts, a *stale* badge, the refusal sentence; a Tick-everyone box and one real
+checkbox per person; roles that come off and roles that can't with the why; *Remove all checked*, drawn only
+while on, unrefused and fresh, behind a confirm naming the role and people counts and the names; *Keep* with an
+optional reason; *Run again*), **Kept** (reason, by, when, *Stop keeping*), **Removed by the audit** (when, Discord
+or website, by, each person × role with what became of it, *Revert* behind a confirm, or who reverted it). Every
+move is followed by a fresh run, as the panel does. Mock: its own guests, one per drawn state, the member and skip
+keys set, a stale run under a fresh one, a reverted and an unreverted confirm.
+
+**Decisions the design left to this build:**
+
+1. The rules post is a `rules` option, not a subcommand (zero-groups rule, and bare `/roleaudit` keeps working).
+2. The seed marks every guild it looks at, even when it copied nothing, so it is truly once per guild.
+3. The seed's marker is a table (schema 112) rather than a settings key, so nothing appears on the Settings page.
+4. Nudge = strictly more than N; N = 0 always nudges; the line shows even without an origin, the button does not.
+5. A new word `role_audit_re_applied_word` names why a go-live / birthday role is left; the site shows excluded
+   roles among the can't ones (the Discord panel still shows only managed / above).
+6. The site section lives on the Members page as a chip view (`#audit`), not its own page.
+7. Every site move runs the audit again afterwards; a Revert does too.
+8. History lists the newest 50 confirms that took at least one role.
+9. A keep reason from the site is cut at 200 characters.
+
+**Known edges, not fixed:**
+
+- The rules post's daily sentence says "once a day"; a bot that is down for the whole hour skips that day (part 1
+  decision 1).
+- `GET /api/role-audit` reports `not_chunked` only after a Run again (the read never asks Discord).
+- The site's history shows 50 confirms; older ones are not reachable from the page.
+- The contract's `POST /api/role-audit/run` entry checks keys only: the API test fake has no `guild.me`, so its
+  real run lists nobody.
+
+**NOT verified:** anything against Discord or the live server (the seed on the live database, the rules post as
+the client draws it, the link button, the 2000-character cut against real role names); the site was rendered
+against the mock only, at desktop width (phone width not looked at).
