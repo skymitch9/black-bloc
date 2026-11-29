@@ -123,6 +123,8 @@ dumps, indexed by [`archive/README.md`](archive/README.md).
 
 **2026-10-10 09:1x:** the rehearsal channel `#welcome-test` (`1550284332365783091`) is now **#post-test**; `frontdoor_`, `posts_`, `points_` and `sticky_shadow_channel_id` point there (the last two set this morning), `shadow_channel_id` stays `#blackbloc-logs`; the pinned leaderboard rehearsal copy lives in #post-test. No deploy.
 
+**2026-11-29 11:10:** v279 live - **the role audit, part 2**: the audit's Member and Staff keys seeded at boot (measured live), `/roleaudit rules:True`, the over-25 site nudge, the Members page *Role audit* view (`members.html#audit`), schema 112. NOT verified in Discord; owner sign-off open.
+
 **2026-11-29 10:30:** v278 live - **the no-Member role audit, core + Discord** (`/roleaudit`, schema 111, registry 1680 keys, by `deploy.yml`); lists nobody until `role_audit_member_role_ids` is set; part 2 (seed, rules command, site page) in flight on `role-audit-site`. Design: [`info/role-audit-design.md`](info/role-audit-design.md). NOT verified in Discord.
 
 **2026-11-25 00:17:** v277 live - **the member rule**: a timed-role holder without the Member role is not BaF in marathons (`marathon_member_role_ids`, on since 00:18; 13 people left out, none were BaF); 12 people linked as BaF on Back to Black 2027 (37) and AGDQ 2027 (6); keys **1621**. Not seen in Discord or a browser. [`TODO.md`](TODO.md) Session 2026-11-24.
