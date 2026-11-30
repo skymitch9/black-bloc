@@ -5,11 +5,19 @@ New-Item -ItemType Directory -Force $dir | Out-Null
 $stamp = Get-Date -Format 'yyyy-MM-dd'
 $out = Join-Path $dir "backup-$stamp.sqlite3"
 $remote = "/data/black_bloc-nightly-snapshot.sqlite3"
-# The 2026-11-27..29 failures: flyctl's login had expired and every call below failed silently,
-# so the log said only "missing or tiny file". Name the cause, and never log whoami's answer.
-& $flyctl auth whoami 2>&1 | Out-Null
+# The 2026-11-27..29 failures: flyctl's interactive login lapses about monthly and every call
+# below then failed silently. The backup uses its own long-lived app token instead (custody:
+# docs/access/RECOVERY.md); the file holds the value and is never printed or committed.
+$tokenFile = Join-Path $dir 'fly-backup-token.txt'
+if (Test-Path $tokenFile) {
+    $env:FLY_ACCESS_TOKEN = (Get-Content $tokenFile -Raw).Trim()
+    $auth = 'token'
+} else {
+    $auth = 'login'
+}
+& $flyctl status --app black-bloc 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) {
-    Add-Content (Join-Path $dir 'backup.log') "$(Get-Date -Format o) FAILED (flyctl is not signed in - run 'flyctl auth login' as the account that owns black-bloc; nothing was pulled)"
+    Add-Content (Join-Path $dir 'backup.log') "$(Get-Date -Format o) FAILED (flyctl cannot reach black-bloc by $auth - token file missing or revoked, or the login lapsed; nothing was pulled)"
     exit 1
 }
 & $flyctl ssh console --app black-bloc -C "python3 -m black_bloc.dbsnapshot" 2>&1 | Out-Null
@@ -33,7 +41,7 @@ if (Test-Path $shots) {
 }
 
 if ((Test-Path $out) -and ((Get-Item $out).Length -gt 10000)) {
-    Add-Content (Join-Path $dir 'backup.log') "$(Get-Date -Format o) ok $out $((Get-Item $out).Length) bytes"
+    Add-Content (Join-Path $dir 'backup.log') "$(Get-Date -Format o) ok by $auth $out $((Get-Item $out).Length) bytes"
     Get-ChildItem $dir -Filter 'backup-*.sqlite3' | Sort-Object Name -Descending | Select-Object -Skip 14 | Remove-Item -Force -Confirm:$false
 } else {
     Add-Content (Join-Path $dir 'backup.log') "$(Get-Date -Format o) FAILED (missing or tiny file)"
