@@ -5,6 +5,13 @@ New-Item -ItemType Directory -Force $dir | Out-Null
 $stamp = Get-Date -Format 'yyyy-MM-dd'
 $out = Join-Path $dir "backup-$stamp.sqlite3"
 $remote = "/data/black_bloc-nightly-snapshot.sqlite3"
+# The 2026-11-27..29 failures: flyctl's login had expired and every call below failed silently,
+# so the log said only "missing or tiny file". Name the cause, and never log whoami's answer.
+& $flyctl auth whoami 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    Add-Content (Join-Path $dir 'backup.log') "$(Get-Date -Format o) FAILED (flyctl is not signed in - run 'flyctl auth login' as the account that owns black-bloc; nothing was pulled)"
+    exit 1
+}
 & $flyctl ssh console --app black-bloc -C "python3 -m black_bloc.dbsnapshot" 2>&1 | Out-Null
 & $flyctl ssh sftp get $remote $out --app black-bloc 2>&1 | Out-Null
 & $flyctl ssh console --app black-bloc -C "rm $remote" 2>&1 | Out-Null
