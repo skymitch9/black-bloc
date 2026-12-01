@@ -195,6 +195,8 @@ v213's gate failed `check.mjs` with 32 *row is missing pools_format* on a tree w
 
 `scripts/backup_db.ps1` writes `backup-<date>.sqlite3`. Measured 2026-10-03 21:31, before v196: it logged "ok" but did NOT replace the 04:00 file of the same name. For a pre-deploy snapshot use a unique name: run `python3 -m black_bloc.dbsnapshot` over `flyctl ssh console -C`, then `flyctl ssh sftp get /data/black_bloc-nightly-snapshot.sqlite3 <unique path>` (v196 and v197 used `~/black-bloc-backups/backup-<date>-pre-vNNN.sqlite3`), and check the file's size and timestamp BEFORE launching the deploy.
 
+2026-12-01, on branch `backup-fresh`, not merged: the script pulls to a temporary `.part` name and only a verified pull (size, SQLite header, `PRAGMA integrity_check`) replaces the day's file; a run that pulled nothing logs `FAILED (…; the earlier copy for today was kept)` and exits 1. The unique-name rule above still applies to pre-deploy snapshots (a nightly run the same day would replace a same-named file).
+
 ### Where `release.json` is written — LAST, after every gate (changed 2026-09-20)
 
 The order inside `scripts/deploy.ps1` is now:
