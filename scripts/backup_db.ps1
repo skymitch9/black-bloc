@@ -1,49 +1,91 @@
-# Nightly pull of the live Black Bloc DB (drilled 2026-08-31; see docs/access/RECOVERY.md).
-$flyctl = "$env:LOCALAPPDATA/Microsoft/WinGet/Packages/Fly-io.flyctl_Microsoft.Winget.Source_8wekyb3d8bbwe/flyctl.exe"
-$dir = "$env:USERPROFILE\black-bloc-backups"
-New-Item -ItemType Directory -Force $dir | Out-Null
+# Nightly pull of the live Black Bloc DB; notes in docs/info/code-notes.md, runbook in docs/access/RECOVERY.md.
+param(
+    [string]$Flyctl = "$env:LOCALAPPDATA/Microsoft/WinGet/Packages/Fly-io.flyctl_Microsoft.Winget.Source_8wekyb3d8bbwe/flyctl.exe",
+    [string]$Dir = "$env:USERPROFILE\black-bloc-backups",
+    [string]$Python = (Join-Path (Split-Path $PSScriptRoot -Parent) '.venv\Scripts\python.exe')
+)
+New-Item -ItemType Directory -Force $Dir | Out-Null
+$log = Join-Path $Dir 'backup.log'
+function Write-Log([string]$line) { Add-Content $log "$(Get-Date -Format o) $line" }
+Get-ChildItem $Dir -File | Where-Object { $_.Name -like 'backup-*.part' -or $_.Name -like 'guides-*.part' } | Remove-Item -Force -Confirm:$false
 $stamp = Get-Date -Format 'yyyy-MM-dd'
-$out = Join-Path $dir "backup-$stamp.sqlite3"
+$out = Join-Path $Dir "backup-$stamp.sqlite3"
+$part = Join-Path $Dir "backup-$stamp.$([guid]::NewGuid().ToString('N')).part"
 $remote = "/data/black_bloc-nightly-snapshot.sqlite3"
-# The 2026-11-27..29 failures: flyctl's interactive login lapses about monthly and every call
-# below then failed silently. The backup uses its own long-lived app token instead (custody:
-# docs/access/RECOVERY.md); the file holds the value and is never printed or committed.
-$tokenFile = Join-Path $dir 'fly-backup-token.txt'
+$tokenFile = Join-Path $Dir 'fly-backup-token.txt'
 if (Test-Path $tokenFile) {
     $env:FLY_ACCESS_TOKEN = (Get-Content $tokenFile -Raw).Trim()
     $auth = 'token'
 } else {
     $auth = 'login'
 }
-& $flyctl status --app black-bloc 2>&1 | Out-Null
+& $Flyctl status --app black-bloc 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) {
-    Add-Content (Join-Path $dir 'backup.log') "$(Get-Date -Format o) FAILED (flyctl cannot reach black-bloc by $auth - token file missing or revoked, or the login lapsed; nothing was pulled)"
+    Write-Log "FAILED (flyctl cannot reach black-bloc by $auth - token file missing or revoked, or the login lapsed; nothing was pulled)"
     exit 1
 }
-& $flyctl ssh console --app black-bloc -C "python3 -m black_bloc.dbsnapshot" 2>&1 | Out-Null
-& $flyctl ssh sftp get $remote $out --app black-bloc 2>&1 | Out-Null
-& $flyctl ssh console --app black-bloc -C "rm $remote" 2>&1 | Out-Null
-# The guide screenshots live beside the database on the same volume (black_bloc/guides.py:
-# media_root). They are NOT in the snapshot, and a guide_media row without its file is a
-# broken picture, so they travel with it or they are not recoverable.
-$shots = Join-Path $dir "guides-$stamp.tar"
+$kept = if (Test-Path $out) { '; the earlier copy for today was kept' } else { '' }
+& $Flyctl ssh console --app black-bloc -C "rm -f $remote" 2>&1 | Out-Null
+& $Flyctl ssh console --app black-bloc -C "python3 -m black_bloc.dbsnapshot" 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    Write-Log "FAILED (snapshot step exited $LASTEXITCODE by $auth; nothing was pulled$kept)"
+    exit 1
+}
+& $Flyctl ssh sftp get $remote $part --app black-bloc 2>&1 | Out-Null
+& $Flyctl ssh console --app black-bloc -C "rm -f $remote" 2>&1 | Out-Null
+
+$shots = Join-Path $Dir "guides-$stamp.tar"
+$shotsPart = Join-Path $Dir "guides-$stamp.$([guid]::NewGuid().ToString('N')).part"
 $remoteTar = "/data/guides-backup.tar"
-& $flyctl ssh console --app black-bloc -C "sh -c 'cd /data && tar cf $remoteTar guides 2>/dev/null || true'" 2>&1 | Out-Null
-& $flyctl ssh sftp get $remoteTar $shots --app black-bloc 2>&1 | Out-Null
-& $flyctl ssh console --app black-bloc -C "rm -f $remoteTar" 2>&1 | Out-Null
-if (Test-Path $shots) {
-    Add-Content (Join-Path $dir 'backup.log') "$(Get-Date -Format o) shots $shots $((Get-Item $shots).Length) bytes"
-    Get-ChildItem $dir -Filter 'guides-*.tar' | Sort-Object Name -Descending | Select-Object -Skip 14 | Remove-Item -Force -Confirm:$false
+$tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+& $Flyctl ssh console --app black-bloc -C "rm -f $remoteTar" 2>&1 | Out-Null
+& $Flyctl ssh console --app black-bloc -C "sh -c 'cd /data && tar cf $remoteTar guides 2>/dev/null || true'" 2>&1 | Out-Null
+& $Flyctl ssh sftp get $remoteTar $shotsPart --app black-bloc 2>&1 | Out-Null
+& $Flyctl ssh console --app black-bloc -C "rm -f $remoteTar" 2>&1 | Out-Null
+$tarOk = $false
+if ((Test-Path $shotsPart) -and ((Get-Item $shotsPart).Length -gt 0) -and (Test-Path $tar)) {
+    & $tar -tf $shotsPart 2>&1 | Out-Null
+    $tarOk = ($LASTEXITCODE -eq 0)
+}
+if ($tarOk) {
+    Move-Item -Force $shotsPart $shots
+    Write-Log "shots $shots $((Get-Item $shots).Length) bytes"
+    Get-ChildItem $Dir -Filter 'guides-*.tar' | Sort-Object Name -Descending | Select-Object -Skip 14 | Remove-Item -Force -Confirm:$false
 } else {
-    # Not fatal: no guide has a picture until the first capture session, and an empty
-    # /data/guides is the normal state before it. Never reported as a success.
-    Add-Content (Join-Path $dir 'backup.log') "$(Get-Date -Format o) NO SHOTS (/data/guides did not come back - normal before the first capture session)"
+    if (Test-Path $shotsPart) { Remove-Item -Force -Confirm:$false $shotsPart }
+    Write-Log "NO SHOTS (/data/guides did not come back - normal before the first capture session)"
 }
 
-if ((Test-Path $out) -and ((Get-Item $out).Length -gt 10000)) {
-    Add-Content (Join-Path $dir 'backup.log') "$(Get-Date -Format o) ok by $auth $out $((Get-Item $out).Length) bytes"
-    Get-ChildItem $dir -Filter 'backup-*.sqlite3' | Sort-Object Name -Descending | Select-Object -Skip 14 | Remove-Item -Force -Confirm:$false
+$reason = $null
+$integrity = 'integrity not run'
+if (-not (Test-Path $part)) {
+    $reason = 'no file came back from the pull'
+} elseif ((Get-Item $part).Length -le 10000) {
+    $reason = "the pulled file is $((Get-Item $part).Length) bytes - too small"
 } else {
-    Add-Content (Join-Path $dir 'backup.log') "$(Get-Date -Format o) FAILED (missing or tiny file)"
+    $head = New-Object byte[] 16
+    $fs = [System.IO.File]::OpenRead($part)
+    try { $read = $fs.Read($head, 0, 16) } finally { $fs.Close() }
+    $magic = [System.Text.Encoding]::ASCII.GetBytes("SQLite format 3`0")
+    if ($read -ne 16 -or [Convert]::ToBase64String($head) -ne [Convert]::ToBase64String($magic)) {
+        $reason = 'the pulled file is not a SQLite database'
+    } elseif (Test-Path $Python) {
+        $check = 'import sqlite3,sys,pathlib;c=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+''?mode=ro'',uri=True);print(c.execute(''PRAGMA integrity_check'').fetchone()[0]);c.close()'
+        $said = @(& $Python -c $check $part 2>$null)
+        $rc = $LASTEXITCODE
+        $first = if ($said.Count) { "$($said[0])".Trim() } else { '' }
+        if ($rc -eq 0 -and $first -eq 'ok') {
+            $integrity = 'integrity ok'
+        } else {
+            $reason = "integrity check failed (exit $rc, said: $first)"
+        }
+    }
+}
+if ($reason) {
+    if (Test-Path $part) { Remove-Item -Force -Confirm:$false $part }
+    Write-Log "FAILED ($reason$kept)"
     exit 1
 }
+Move-Item -Force $part $out
+Write-Log "ok by $auth $out $((Get-Item $out).Length) bytes $integrity"
+Get-ChildItem $Dir -Filter 'backup-*.sqlite3' | Sort-Object Name -Descending | Select-Object -Skip 14 | Remove-Item -Force -Confirm:$false
