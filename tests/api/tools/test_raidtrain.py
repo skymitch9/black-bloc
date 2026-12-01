@@ -661,3 +661,95 @@ async def test_a_website_event_is_logged_as_the_website(client, sign_in, web, wf
     kinds = [row["kind"] for row in await cur.fetchall()]
     assert kinds.count("web.raidtrain.event_made") == 1
     assert "raidtrain.event_made" not in kinds
+
+
+# The slot count, from the drawer: the same `resize_train` the card's button calls.
+
+
+async def test_the_row_says_whether_a_train_may_be_resized(client, sign_in, web):
+    open_id = await a_train(web.db)
+    done_id = await a_train(web.db)
+    await web.db.conn.execute("UPDATE raid_trains SET status = ? WHERE id = ?", (DONE, done_id))
+    await web.db.conn.commit()
+    sign_in(client)
+
+    assert client.get(f"/api/raidtrains/{open_id}").json()["resizable"] is True
+    assert client.get(f"/api/raidtrains/{done_id}").json()["resizable"] is False
+    rows = client.get("/api/raidtrains?scope=all").json()
+    assert {row["id"]: row["resizable"] for row in rows} == {open_id: True, done_id: False}
+
+
+async def test_the_size_route_grows_a_train_and_logs_one_website_row(
+    client, sign_in, web, wf, cogged
+):
+    train_id = await a_train(web.db)
+    sign_in(client)
+
+    response = client.post(f"/api/raidtrains/{train_id}/size", json={"slot_count": 5})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["slot_count"] == 5 and body["slots_total"] == 5
+    assert [row["position"] for row in body["slots"]] == [1, 2, 3, 4, 5]
+    assert body["slots"][3]["starts_at"] == body["slots"][2]["ends_at"]
+    assert "now has 5 slot(s); it had 3" in body["message"]
+    rows = await wf.web_rows_in(web.db)
+    assert [kind for kind, _ in rows] == ["web.raidtrain.resize"]
+    assert {key: rows[0][1][key] for key in ("train_id", "from", "to", "via")} == {
+        "train_id": train_id,
+        "from": 3,
+        "to": 5,
+        "via": "website",
+    }
+    assert cogged.refreshed == [train_id]
+    assert cogged.retimed == [train_id] and cogged.locked_while == [True]
+
+
+async def test_the_size_route_refuses_a_taken_tail_in_the_functions_own_words(
+    client, sign_in, web, guild, wf, cogged
+):
+    wf.member(guild, ALICE, name="ada")
+    await link(web.db, ALICE, "adastreams")
+    train_id = await a_train(web.db)
+    sign_in(client)
+    client.post(f"/api/raidtrains/{train_id}/slots/3", json={"member_id": str(ALICE)})
+
+    response = client.post(f"/api/raidtrains/{train_id}/size", json={"slot_count": 2})
+
+    assert response.status_code == 409
+    assert "#3" in response.json()["message"]
+    assert len(await slots_for(web.db, train_id)) == 3
+
+
+@pytest.mark.parametrize("given", ["abc", 0, 25, None])
+async def test_the_size_route_refuses_a_count_out_of_range_naming_it(
+    client, sign_in, web, cogged, given
+):
+    train_id = await a_train(web.db)
+    sign_in(client)
+
+    response = client.post(f"/api/raidtrains/{train_id}/size", json={"slot_count": given})
+
+    assert response.status_code == 400
+    assert f"{SLOT_COUNT_MIN} to {SLOT_COUNT_MAX} slots" in response.json()["message"]
+
+
+async def test_the_size_route_refuses_a_finished_train_saying_its_state(
+    client, sign_in, web, cogged
+):
+    train_id = await a_train(web.db)
+    await web.db.conn.execute("UPDATE raid_trains SET status = ? WHERE id = ?", (DONE, train_id))
+    await web.db.conn.commit()
+    sign_in(client)
+
+    response = client.post(f"/api/raidtrains/{train_id}/size", json={"slot_count": 5})
+
+    assert response.status_code == 409
+    assert "**done**" in response.json()["message"]
+
+
+async def test_the_size_route_on_a_train_that_is_not_there_says_so(client, sign_in, cogged):
+    sign_in(client)
+    response = client.post("/api/raidtrains/999/size", json={"slot_count": 4})
+    assert response.status_code == 404
+    assert "999" in response.json()["message"]

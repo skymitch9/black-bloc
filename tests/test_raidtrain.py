@@ -679,3 +679,114 @@ def test_a_draft_says_whether_it_is_also_making_an_event():
 
 def test_the_linked_event_line_names_the_event_and_where_it_has_got_to():
     assert rt.linked_event_line(12, "pending") == "**Event #12** — pending"
+
+
+# Changing how many slots a train has (owner, 2026-12-01): open or locked only, staff or the
+# member who started THIS train, grown and shrunk at the tail.
+
+LABEL = rt.RESIZE_MOVE.label
+
+
+def test_resizing_is_allowed_only_in_the_one_named_set_of_states():
+    assert rt.RESIZE_STATUSES == (OPEN, LOCKED)
+    for status in STATUSES:
+        assert rt.may_resize_now(status) is (status in rt.RESIZE_STATUSES)
+    assert rt.statuses_word(rt.RESIZE_STATUSES) == "**open** or **locked**"
+
+
+@pytest.mark.parametrize(
+    ("staff", "member_id", "organizer_id", "allowed"),
+    [
+        (True, 5, 9, True),
+        (False, 9, 9, True),
+        (False, 5, 9, False),
+        (False, None, 9, False),
+    ],
+)
+def test_staff_or_the_member_who_started_the_train_may_resize_it(
+    staff, member_id, organizer_id, allowed
+):
+    assert rt.may_resize_as(staff=staff, member_id=member_id, organizer_id=organizer_id) is allowed
+
+
+@pytest.mark.parametrize("status", [OPEN, LOCKED, LIVE, DONE, CANCELLED])
+def test_the_resize_button_renders_only_for_a_resizer_on_a_train_that_may_change(status):
+    shown = [m.label for m in card_buttons(status, organizer=False, resizer=True, slot_count=3)]
+    hidden = [m.label for m in card_buttons(status, organizer=True, resizer=False, slot_count=3)]
+    assert (LABEL in shown) is (status in (OPEN, LOCKED))
+    assert LABEL not in hidden
+
+
+def test_the_resize_button_carries_the_staff_wording_and_sits_on_row_two():
+    found = card_buttons(OPEN, organizer=False, resizer=True, resize_label="More hours…")
+    move = next(one for one in found if one.action == rt.RESIZE)
+    assert (move.label, move.row) == ("More hours…", 2)
+
+
+@pytest.mark.parametrize("status", [OPEN, LOCKED])
+@pytest.mark.parametrize("held", [[], [1], [1, 2]])
+@pytest.mark.parametrize("staff", [True, False])
+@pytest.mark.parametrize("has_event", [True, False])
+def test_no_row_of_any_card_goes_past_five_with_the_resize_button(status, held, staff, has_event):
+    counted: dict[int, int] = {}
+    for move in card_buttons(
+        status,
+        organizer=True,
+        held=held,
+        slot_count=4,
+        staff=staff,
+        has_event=has_event,
+        resizer=True,
+    ):
+        counted[move.row] = counted.get(move.row, 0) + 1
+    assert max(counted.values()) <= 5
+
+
+@pytest.mark.parametrize("given", ["abc", "", None, "0", "25", "-3", "2.5"])
+def test_a_slot_count_that_is_not_a_whole_number_in_range_reads_as_nothing(given):
+    assert rt.read_count(given) is None
+
+
+def test_a_slot_count_in_range_reads_as_its_number():
+    assert rt.read_count(" 7 ") == 7
+    assert rt.read_count(rt.SLOT_COUNT_MIN) == rt.SLOT_COUNT_MIN
+    assert rt.read_count(str(SLOT_COUNT_MAX)) == SLOT_COUNT_MAX
+
+
+def test_growing_continues_from_the_last_slots_own_end():
+    rows = lineup()
+    rows[2]["ends_at"] = iso(START + timedelta(hours=3, minutes=30))
+    plan = rt.resize_plan(train(), rows, 5)
+    assert (plan.before, plan.after, plan.removed, plan.taken) == (3, 5, (), ())
+    assert plan.added == (
+        (4, START + timedelta(hours=3, minutes=30), START + timedelta(hours=4, minutes=30)),
+        (5, START + timedelta(hours=4, minutes=30), START + timedelta(hours=5, minutes=30)),
+    )
+
+
+def test_shrinking_takes_the_tail_and_names_any_taken_slot_in_it():
+    open_tail = rt.resize_plan(train(), lineup(), 2)
+    assert (open_tail.removed, open_tail.taken, open_tail.added) == ((3,), (), ())
+    taken_tail = rt.resize_plan(train(), lineup(), 1)
+    assert (taken_tail.removed, taken_tail.taken) == ((2, 3), (2,))
+    assert rt.positions_list(taken_tail.taken) == "#2"
+
+
+def test_the_same_count_plans_no_change():
+    plan = rt.resize_plan(train(), lineup(), 3)
+    assert plan.before == plan.after == 3 and not plan.added and not plan.removed
+
+
+def test_resize_words_fall_back_to_the_shipped_ones_when_staff_words_will_not_fill():
+    from black_bloc.settings_store import RAIDTRAIN_RESIZE_DONE_KEY
+
+    broken = SimpleNamespace(get=lambda guild_id, key: "{title} now {nope}")
+    blank = SimpleNamespace(get=lambda guild_id, key: "  ")
+    shipped = rt.RAIDTRAIN_RESIZE_DEFAULTS[RAIDTRAIN_RESIZE_DONE_KEY].format(
+        title="T", count=4, before=3
+    )
+    for store in (broken, blank):
+        said = rt.resize_word(store, 7, RAIDTRAIN_RESIZE_DONE_KEY, title="T", count=4, before=3)
+        assert said == shipped
+    long = SimpleNamespace(get=lambda guild_id, key: "x" * 90)
+    assert len(rt.resize_label(long, 7)) == 80

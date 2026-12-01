@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -1859,3 +1860,361 @@ async def test_a_member_never_sees_make_an_event(bot, cog, alice):
     train_id = await a_train(bot.db)
     card = await open_the_card(cog, bot, alice, train_id)
     assert "Make an event" not in labels(card.view)
+
+
+# --- changing how many slots a train has ---------------------------------------------------------
+
+RESIZE = rt.RESIZE_MOVE.label
+
+
+async def resize_rows(db):
+    cur = await db.conn.execute(
+        "SELECT actor_id, details FROM action_log WHERE kind LIKE '%raidtrain.resize' ORDER BY id"
+    )
+    return [(row["actor_id"], json.loads(row["details"])) for row in await cur.fetchall()]
+
+
+async def a_train_by(db, organizer_id, *, count=3):
+    return await create_train(
+        db,
+        GUILD,
+        organizer_id,
+        title="Saturday train",
+        description="Everyone welcome.",
+        starts_at=START,
+        slot_minutes=60,
+        slot_count=count,
+    )
+
+
+async def resized(bot, who, train_id, wanted, **kwargs):
+    train = await get_train(bot.db, GUILD, train_id)
+    return await cog_module.resize_train(bot, bot.guild, who, train, wanted, **kwargs)
+
+
+async def test_growing_a_train_adds_open_slots_that_continue_from_the_last_end(
+    bot, cog, organizer, db
+):
+    train_id = await a_train(db, count=3)
+    done = await resized(bot, organizer, train_id, "5")
+
+    assert done.ok and done.value == 5
+    rows = await slots_for(db, train_id)
+    assert [row["position"] for row in rows] == [1, 2, 3, 4, 5]
+    assert [row["user_id"] for row in rows[3:]] == [None, None]
+    assert rows[3]["starts_at"] == rows[2]["ends_at"]
+    assert rows[4]["ends_at"] == (START + timedelta(hours=5)).isoformat()
+    assert (await get_train(db, GUILD, train_id))["slot_count"] == 5
+    assert "now has 5 slot(s); it had 3" in done.message
+
+
+async def test_grow_then_shrink_round_trips_through_sqlite(bot, cog, organizer, db):
+    train_id = await a_train(db, count=2)
+    assert (await resized(bot, organizer, train_id, 6)).ok
+    assert (await resized(bot, organizer, train_id, 4)).ok
+
+    rows = await slots_for(db, train_id)
+    assert [row["position"] for row in rows] == [1, 2, 3, 4]
+    assert rows[-1]["ends_at"] == (START + timedelta(hours=4)).isoformat()
+    assert (await get_train(db, GUILD, train_id))["slot_count"] == 4
+    assert [(row[1]["from"], row[1]["to"]) for row in await resize_rows(db)] == [(2, 6), (6, 4)]
+
+
+async def test_shrinking_takes_only_open_slots_off_the_tail(bot, cog, organizer, alice, db):
+    await link(db, ALICE, "alicestreams")
+    train_id = await a_train(db, count=4)
+    await seat(bot, train_id, alice, 2, by=organizer)
+
+    done = await resized(bot, organizer, train_id, 2)
+
+    assert done.ok
+    rows = await slots_for(db, train_id)
+    assert [(row["position"], row["user_id"]) for row in rows] == [(1, None), (2, ALICE)]
+
+
+async def test_a_taken_tail_slot_refuses_the_shrink_and_changes_nothing(
+    bot, cog, organizer, alice, db
+):
+    await link(db, ALICE, "alicestreams")
+    train_id = await a_train(db, count=4)
+    await seat(bot, train_id, alice, 4, by=organizer)
+
+    done = await resized(bot, organizer, train_id, 2)
+
+    assert not done.ok and done.status == 409
+    assert "#4" in done.message and "still has 4 slot(s)" in done.message
+    assert len(await slots_for(db, train_id)) == 4
+    assert (await get_train(db, GUILD, train_id))["slot_count"] == 4
+    assert await resize_rows(db) == []
+
+
+async def test_a_claim_landing_between_the_read_and_the_delete_removes_nothing(
+    bot, cog, organizer, db, monkeypatch
+):
+    train_id = await a_train(db, count=4)
+    real = cog_module.drop_tail
+
+    async def claimed_first(db_, train_, first, expected, count):
+        rows = await slots_for(db_, train_)
+        await take_slot(db_, rows[3]["id"], BOB, "bobstreams", None)
+        return await real(db_, train_, first, expected, count)
+
+    monkeypatch.setattr(cog_module, "drop_tail", claimed_first)
+    done = await resized(bot, organizer, train_id, 2)
+
+    assert not done.ok and done.status == 409
+    assert "while it was being shortened" in done.message
+    rows = await slots_for(db, train_id)
+    assert [row["position"] for row in rows] == [1, 2, 3, 4]
+    assert rows[3]["user_id"] == BOB
+    assert (await get_train(db, GUILD, train_id))["slot_count"] == 4
+    assert await resize_rows(db) == []
+
+
+async def test_the_tail_delete_is_all_or_nothing_on_its_own(db):
+    train_id = await a_train(db, count=4)
+    rows = await slots_for(db, train_id)
+    await take_slot(db, rows[2]["id"], BOB, "bobstreams", None)
+
+    assert await cog_module.drop_tail(db, train_id, 3, 2, 2) is False
+    assert len(await slots_for(db, train_id)) == 4
+    assert await cog_module.drop_tail(db, train_id, 4, 1, 3) is True
+    assert len(await slots_for(db, train_id)) == 3
+
+
+@pytest.mark.parametrize("given", ["abc", "", "0", "25", "-1", None])
+async def test_a_count_out_of_range_is_refused_naming_the_range(bot, cog, organizer, db, given):
+    train_id = await a_train(db, count=3)
+    done = await resized(bot, organizer, train_id, given)
+
+    assert not done.ok and done.status == 400
+    assert f"{rt.SLOT_COUNT_MIN} to {rt.SLOT_COUNT_MAX} slots" in done.message
+    assert len(await slots_for(db, train_id)) == 3
+
+
+async def test_the_same_count_says_nothing_changed_and_logs_nothing(bot, cog, organizer, db):
+    train_id = await a_train(db, count=3)
+    done = await resized(bot, organizer, train_id, "3")
+
+    assert done.ok and "already has 3 slot(s)" in done.message
+    assert await resize_rows(db) == []
+
+
+@pytest.mark.parametrize("status", [LIVE, DONE, CANCELLED])
+async def test_a_train_past_locked_is_refused_in_words_that_say_its_state(
+    bot, cog, organizer, db, status
+):
+    train_id = await a_train(db, count=3)
+    await db.conn.execute("UPDATE raid_trains SET status = ? WHERE id = ?", (status, train_id))
+    await db.conn.commit()
+
+    done = await resized(bot, organizer, train_id, 5)
+
+    assert not done.ok and done.status == 409
+    assert f"**{status}**" in done.message and "**open** or **locked**" in done.message
+    assert len(await slots_for(db, train_id)) == 3
+
+
+async def test_a_locked_train_can_still_be_resized(bot, cog, organizer, db):
+    train_id = await a_train(db, count=3)
+    await db.conn.execute("UPDATE raid_trains SET status = ? WHERE id = ?", (LOCKED, train_id))
+    await db.conn.commit()
+    assert (await resized(bot, organizer, train_id, 4)).ok
+
+
+async def test_the_log_row_carries_from_to_the_actor_and_the_door(bot, cog, organizer, db):
+    train_id = await a_train(db, count=3)
+    await resized(bot, organizer, train_id, 4)
+    await resized(bot, organizer, train_id, 3, via="website")
+
+    kinds = await kinds_logged(db)
+    assert "raidtrain.resize" in kinds and "web.raidtrain.resize" in kinds
+    rows = await resize_rows(db)
+    assert rows[0] == (
+        ORGANIZER,
+        {"train_id": train_id, "title": "Saturday train", "from": 3, "to": 4, "via": "discord"},
+    )
+    assert rows[1][1]["via"] == "website" and rows[1][1]["to"] == 3
+
+
+async def test_the_lineup_post_is_redrawn_in_place(bot, cog, organizer, db, monkeypatch):
+    train_id = await a_train(db, count=3)
+    seen = []
+
+    async def watched(guild, wanted):
+        seen.append(wanted)
+
+    monkeypatch.setattr(cog, "_refresh_lineup", watched)
+    await resized(bot, organizer, train_id, 5)
+    assert seen == [train_id]
+
+
+class FakeScheduled:
+    def __init__(self, *, fail=False):
+        self.fail = fail
+        self.edits = []
+
+    async def edit(self, **kwargs):
+        if self.fail:
+            raise discord.HTTPException(SimpleNamespace(status=500, reason="boom"), "boom")
+        self.edits.append(kwargs)
+
+
+async def scheduled_train(db, count=3):
+    train_id = await a_train(db, count=count)
+    await db.conn.execute(
+        "UPDATE raid_trains SET scheduled_event_id = 7700 WHERE id = ?", (train_id,)
+    )
+    await db.conn.commit()
+    return train_id
+
+
+async def test_the_calendar_event_end_follows_the_new_size(bot, cog, organizer, db):
+    train_id = await scheduled_train(db)
+    found = FakeScheduled()
+    bot.guild.get_scheduled_event = lambda scheduled_id: found if scheduled_id == 7700 else None
+
+    assert (await resized(bot, organizer, train_id, 5)).ok
+    assert found.edits[0]["end_time"] == START + timedelta(hours=5)
+
+
+async def test_test_mode_leaves_the_calendar_event_alone_and_says_so(bot, cog, organizer, db):
+    train_id = await scheduled_train(db)
+    found = FakeScheduled()
+    bot.guild.get_scheduled_event = lambda scheduled_id: found
+    bot.guard = FakeGuard([TEST_CHANNEL])
+
+    assert (await resized(bot, organizer, train_id, 5)).ok
+    assert found.edits == []
+    assert "raidtrain.would_resize_scheduled" in await kinds_logged(db)
+
+
+async def test_a_calendar_failure_is_logged_and_never_undoes_the_resize(
+    bot, cog, organizer, db
+):
+    train_id = await scheduled_train(db)
+    bot.guild.get_scheduled_event = lambda scheduled_id: FakeScheduled(fail=True)
+
+    done = await resized(bot, organizer, train_id, 5)
+
+    assert done.ok
+    assert len(await slots_for(db, train_id)) == 5
+    assert "raidtrain.resize_scheduled_failed" in await kinds_logged(db)
+
+
+async def test_a_linked_event_keeps_its_own_end_and_the_answer_says_so(bot, cog, organizer, db):
+    train_id = await a_train(db, count=3)
+    await db.conn.execute("UPDATE raid_trains SET event_id = 41 WHERE id = ?", (train_id,))
+    await db.conn.commit()
+
+    done = await resized(bot, organizer, train_id, 4)
+
+    assert done.ok and "Event **#41** keeps its own end time." in done.message
+
+
+# The gate, at render and at submit: staff, or the member who started THIS train.
+
+
+async def gate_people(bot, db):
+    role = bot.guild.add_role(FakeRole(4400))
+    await bot.store.set(GUILD, "raidtrain_organizer_role_id", role.id)
+    staff = FakeMember(bot.guild, ORGANIZER, "Robin", staff=True)
+    starter = FakeMember(bot.guild, ALICE, "Alice")
+    role_holder = FakeMember(bot.guild, BOB, "Bob")
+    role_holder.roles = [role]
+    plain = FakeMember(bot.guild, CARL, "Carl")
+    train_id = await a_train_by(db, ALICE)
+    return train_id, {"staff": staff, "starter": starter, "role": role_holder, "plain": plain}
+
+
+GATE = {"staff": True, "starter": True, "role": False, "plain": False}
+
+
+@pytest.mark.parametrize("who", list(GATE))
+async def test_the_resize_button_renders_only_for_staff_or_the_starter(bot, cog, db, who):
+    train_id, people = await gate_people(bot, db)
+    interaction = await open_the_card(cog, bot, people[who], train_id)
+    assert (RESIZE in labels(interaction.view)) is GATE[who]
+
+
+@pytest.mark.parametrize("status", [LIVE, DONE, CANCELLED])
+async def test_the_resize_button_is_absent_once_a_train_has_started(
+    bot, cog, organizer, db, status
+):
+    train_id = await a_train(db)
+    await db.conn.execute("UPDATE raid_trains SET status = ? WHERE id = ?", (status, train_id))
+    await db.conn.commit()
+    interaction = await open_the_card(cog, bot, organizer, train_id)
+    assert RESIZE not in labels(interaction.view)
+
+
+async def test_the_button_opens_a_modal_prefilled_with_the_count_and_submit_resizes(
+    bot, cog, db
+):
+    train_id, people = await gate_people(bot, db)
+    interaction = await open_the_card(cog, bot, people["starter"], train_id)
+
+    await press(interaction, RESIZE)
+    modal = interaction.response.modals[-1]
+    assert modal.title == "Change the slot count"
+    assert modal.count.label == "How many slots"
+    assert modal.count.default == "3"
+    modal.count._value = "5"
+    await modal.on_submit(interaction)
+
+    assert len(await slots_for(db, train_id)) == 5
+    assert "now has 5 slot(s); it had 3" in interaction.sent
+    assert interaction.view.train_id == train_id
+    assert (await resize_rows(db))[0][0] == ALICE
+
+
+@pytest.mark.parametrize("who", list(GATE))
+async def test_submit_re_asks_the_gate_and_refuses_in_words_naming_who_may(bot, cog, db, who):
+    train_id, people = await gate_people(bot, db)
+    staff_card = await open_the_card(cog, bot, people["staff"], train_id)
+    await press(staff_card, RESIZE)
+    modal = staff_card.response.modals[-1]
+    modal.count._value = "6"
+    submit = FakeInteraction(bot, people[who])
+
+    await modal.on_submit(submit)
+
+    assert (len(await slots_for(db, train_id)) == 6) is GATE[who]
+    if not GATE[who]:
+        assert f"Only staff or <@{ALICE}>" in submit.sent
+
+
+async def test_a_member_who_is_not_allowed_is_refused_at_the_button_too(bot, cog, db):
+    train_id, people = await gate_people(bot, db)
+    interaction = await open_the_card(cog, bot, people["plain"], train_id)
+    await cog_module.open_resize(interaction, interaction.view)
+    assert interaction.response.modals == []
+    assert "Only staff or" in interaction.sent
+
+
+async def test_a_train_that_started_while_the_modal_was_open_is_refused_on_submit(
+    bot, cog, organizer, db
+):
+    train_id = await a_train(db)
+    interaction = await open_the_card(cog, bot, organizer, train_id)
+    await press(interaction, RESIZE)
+    modal = interaction.response.modals[-1]
+    await db.conn.execute("UPDATE raid_trains SET status = ? WHERE id = ?", (LIVE, train_id))
+    await db.conn.commit()
+    modal.count._value = "5"
+
+    await modal.on_submit(interaction)
+
+    assert len(await slots_for(db, train_id)) == 3
+    assert "**live**" in interaction.sent
+
+
+async def test_the_staff_wording_reaches_the_button_and_the_modal(bot, cog, organizer, db):
+    await bot.store.set(GUILD, "raidtrain_resize_button", "More hours…")
+    await bot.store.set(GUILD, "raidtrain_resize_title", "How long is it now")
+    train_id = await a_train(db)
+    interaction = await open_the_card(cog, bot, organizer, train_id)
+
+    await press(interaction, "More hours…")
+
+    assert interaction.response.modals[-1].title == "How long is it now"
