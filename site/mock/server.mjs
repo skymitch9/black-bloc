@@ -1054,6 +1054,18 @@ const SETTING_SPECS = [
   ['automod_arm_needs_confirm', 'bool', true, true, 'true to ask a second time before automod is turned on from the panel, naming what will start happening; turning it off or back to shadow is always one press'],
   ['raidtrain_panel_minutes', 'int', 10, 10, "minutes the /raidtrain panel stays live before its buttons disable themselves; 10 by default. The 'this panel has gone quiet' footer can only be written while Discord's 15-minute interaction window is still open, so 15 or more means the buttons simply stop working with no footer to explain it"],
   ['raidtrain_event_default', 'bool', false, false, 'whether **Also make an event** starts ticked when somebody begins a raid train, on the Raid trains page and on the /raidtrain draft panel alike; off by default. Ticking it sends the train through the same events review a proposal goes through, so a Lead still approves or denies it. This is only the starting position of a tick box — whoever starts the train can always set it the other way'],
+  ["raidtrain_resize_button", "text", "Change the slot count…", "Change the slot count…", "the button on a raid train's card that changes how many slots it has, and the button beside the number on the Raid trains page. At most 80 characters"],
+  ["raidtrain_resize_title", "text", "Change the slot count", "Change the slot count", "the heading of the box that asks for a raid train's new number of slots. At most 45 characters"],
+  ["raidtrain_resize_label", "text", "How many slots", "How many slots", "the label over the number in that box and on the Raid trains page. At most 45 characters"],
+  ["raidtrain_resize_done", "text", "**{title}** now has {count} slot(s); it had {before}.", "**{title}** now has {count} slot(s); it had {before}.", "what is said once a raid train's slot count has changed. It takes {title} {count} {before}"],
+  ["raidtrain_resize_same", "text", "**{title}** already has {count} slot(s), so nothing changed.", "**{title}** already has {count} slot(s), so nothing changed.", "what is said when the number typed is the one the train already has. It takes {title} {count}"],
+  ["raidtrain_resize_range", "text", "**{given}** is not a number of slots Black Bloc can use, so nothing changed. A raid train runs {min} to {max} slots.", "**{given}** is not a number of slots Black Bloc can use, so nothing changed. A raid train runs {min} to {max} slots.", "the refusal of a slot count that is not a whole number in range. It takes {given} {min} {max}"],
+  ["raidtrain_resize_not_now", "text", "**{title}** is **{status}**, so its slot count cannot change. Only a train that is {allowed} can.", "**{title}** is **{status}**, so its slot count cannot change. Only a train that is {allowed} can.", "the refusal while a train has started, finished or been called off. It takes {title} {status} {allowed}"],
+  ["raidtrain_resize_taken", "text", "Slot(s) {positions} on **{title}** are taken, so it still has {count} slot(s) and nothing changed. Take them off or swap them into an earlier slot first.", "Slot(s) {positions} on **{title}** are taken, so it still has {count} slot(s) and nothing changed. Take them off or swap them into an earlier slot first.", "the refusal of a shorter train while a slot that would go is taken. It takes {positions} {title} {count}"],
+  ["raidtrain_resize_raced", "text", "A slot on **{title}** was taken while it was being shortened, so it still has {count} slot(s) and nothing changed. Look at the lineup and try again.", "A slot on **{title}** was taken while it was being shortened, so it still has {count} slot(s) and nothing changed. Look at the lineup and try again.", "the refusal when somebody claimed a slot in the same moment. It takes {title} {count}"],
+  ["raidtrain_resize_unreadable", "text", "**{title}** has a time Black Bloc cannot read, so no slot was added. Tell a Lead — the train itself is fine.", "**{title}** has a time Black Bloc cannot read, so no slot was added. Tell a Lead — the train itself is fine.", "the refusal of a longer train whose times cannot be read. It takes {title}"],
+  ["raidtrain_resize_not_allowed", "text", "Only staff or {starter}, who started **{title}**, can change how many slots it has, so nothing changed.", "Only staff or {starter}, who started **{title}**, can change how many slots it has, so nothing changed.", "the refusal of anyone else who presses the button. It takes {starter} {title}"],
+  ["raidtrain_resize_event_kept", "text", "Event **#{event_id}** keeps its own end time.", "Event **#{event_id}** keeps its own end time.", "the line added when the train carries an event, which is not re-timed. It takes {event_id}"],
   ["marathon_mode", "enum", "shadow", "shadow", "whether marathon schedules post at all. off reads nothing and posts nothing; test — the default — posts the board, the reminders and the shoutouts where shadow_channel_id points with the rehearsal note; on posts them in marathon_channel_id", ["off", "shadow", "on"]],
   ["marathon_role_id", "role", null, null, "the Marathon role: the one the Marathon role block hands to a member who presses its button and takes back on the next press. Blank until staff pick it, and the button then says staff have not set it up yet. A role with staff permissions is never handed out. Picking it pings nobody"],
   ["marathon_block_title", "text", "The Marathon role", "The Marathon role", "the heading on the Marathon role block, when a post carries it; blank restores the shipped wording"],
@@ -8571,6 +8583,7 @@ const RAID_MOVES = {
   done: [],
   cancelled: [],
 };
+const RAID_RESIZE_STATUSES = ['open', 'locked'];
 
 function raidSlotsOf(trainId) {
   return state.raidSlots
@@ -8678,6 +8691,7 @@ function raidTrainRow(row) {
     organizer_id: String(row.organizer_id),
     organizer_name: memberName(row.organizer_id) || String(row.organizer_id),
     editable: row.status === 'open' || row.status === 'locked',
+    resizable: RAID_RESIZE_STATUSES.includes(row.status),
   };
 }
 
@@ -11878,6 +11892,69 @@ route('POST', '/api/raidtrains/:train_id/swap', async (context) => {
   for (const name of carried) other[name] = held[name];
   logAction('web.raidtrain.swap', { details: { train_id: train.id, a: first, b: second } });
   return Object.assign(raidDetail(train), { message: 'Slots #' + first + ' and #' + second + ' have changed places.' });
+});
+
+// The bot's cogs/content/raidtrain.resize_train: grow at the tail from the last slot's own end,
+// shrink from the tail only, and refuse a shorter train while a slot that would go is taken.
+function raidWord(key, values) {
+  let out = String(state.settings.get(key) ?? '');
+  for (const [name, value] of Object.entries(values)) out = out.replaceAll(`{${name}}`, String(value));
+  return out;
+}
+
+route('POST', '/api/raidtrains/:train_id/size', async (context) => {
+  requireStaff(context.session);
+  const train = raidTrainOf(context.params.train_id);
+  const body = await context.body();
+  if (!RAID_RESIZE_STATUSES.includes(train.status)) {
+    throw new Refused(409, 'bad_move', raidWord('raidtrain_resize_not_now', { title: train.title, status: train.status, allowed: RAID_RESIZE_STATUSES.map((one) => '**' + one + '**').join(' or ') }));
+  }
+  const given = String(body.slot_count ?? '').trim();
+  const count = /^[+-]?\d+$/.test(given) ? Number(given) : NaN;
+  if (!Number.isInteger(count) || count < 1 || count > 24) {
+    throw new Refused(400, 'bad_size', raidWord('raidtrain_resize_range', { given: given.slice(0, 40) || 'nothing', min: 1, max: 24 }));
+  }
+  const slots = raidSlotsOf(train.id);
+  const before = slots.length;
+  if (count === before) {
+    return Object.assign(raidDetail(train), { message: raidWord('raidtrain_resize_same', { title: train.title, count }) });
+  }
+  if (count < before) {
+    const gone = slots.slice(count);
+    const taken = gone.filter((one) => one.user_id !== null).map((one) => '#' + one.position);
+    if (taken.length) {
+      throw new Refused(409, 'slot_taken', raidWord('raidtrain_resize_taken', { positions: taken.join(', '), title: train.title, count: before }));
+    }
+    state.raidSlots = state.raidSlots.filter((one) => !gone.includes(one));
+  } else {
+    const last = slots[slots.length - 1];
+    const start = last ? Date.parse(last.ends_at) : Date.parse(train.starts_at);
+    const length = train.slot_minutes * 60000;
+    let nextId = Math.max(0, ...state.raidSlots.map((row) => row.id));
+    const top = last ? last.position : 0;
+    for (let index = 0; index < count - before; index += 1) {
+      nextId += 1;
+      state.raidSlots.push({
+        id: nextId,
+        train_id: train.id,
+        position: top + index + 1,
+        starts_at: new Date(start + length * index).toISOString(),
+        ends_at: new Date(start + length * (index + 1)).toISOString(),
+        user_id: null,
+        twitch_login: null,
+        claimed_at: null,
+        assigned_by: null,
+        reminded_at: null,
+        checked_in_at: null,
+        live_posted_at: null,
+      });
+    }
+  }
+  train.slot_count = count;
+  logAction('web.raidtrain.resize', { details: { train_id: train.id, title: train.title, from: before, to: count, via: 'website' } });
+  let said = raidWord('raidtrain_resize_done', { title: train.title, count, before });
+  if (train.event_id) said += ' ' + raidWord('raidtrain_resize_event_kept', { event_id: train.event_id });
+  return Object.assign(raidDetail(train), { message: said });
 });
 
 route('POST', '/api/raidtrains/:train_id/status', async (context) => {
