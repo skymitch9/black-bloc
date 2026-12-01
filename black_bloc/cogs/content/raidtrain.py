@@ -2853,7 +2853,7 @@ class RaidTrains(commands.Cog):
             if found is None or finishes is None:
                 raise ValueError("Discord has no such scheduled event, or its end is unreadable")
             await found.edit(end_time=finishes, reason=f"Black Bloc raid train {train_id} resized")
-        except NETWORK_ERRORS as exc:
+        except (*NETWORK_ERRORS, TypeError) as exc:
             log.warning("raidtrain: could not move the calendar end for %s: %s", train_id, exc)
             await log_action(
                 self.bot,

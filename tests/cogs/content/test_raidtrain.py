@@ -2055,6 +2055,8 @@ class FakeScheduled:
         self.edits = []
 
     async def edit(self, **kwargs):
+        if self.fail is TypeError:
+            raise TypeError("end_time must be set when entity_type is external")
         if self.fail:
             raise discord.HTTPException(SimpleNamespace(status=500, reason="boom"), "boom")
         self.edits.append(kwargs)
@@ -2089,11 +2091,12 @@ async def test_test_mode_leaves_the_calendar_event_alone_and_says_so(bot, cog, o
     assert "raidtrain.would_resize_scheduled" in await kinds_logged(db)
 
 
+@pytest.mark.parametrize("fail", [True, TypeError])
 async def test_a_calendar_failure_is_logged_and_never_undoes_the_resize(
-    bot, cog, organizer, db
+    bot, cog, organizer, db, fail
 ):
     train_id = await scheduled_train(db)
-    bot.guild.get_scheduled_event = lambda scheduled_id: FakeScheduled(fail=True)
+    bot.guild.get_scheduled_event = lambda scheduled_id: FakeScheduled(fail=fail)
 
     done = await resized(bot, organizer, train_id, 5)
 

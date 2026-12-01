@@ -242,6 +242,7 @@ the panel.
 | 2 | `Give an hour back…` → sub-panel | the actor holds **more than one** · status `open` | `release_slot` |
 | 2 | `Put somebody in…` → sub-panel | organizer · status `open` or `locked` | `assign_slot` (§F) |
 | 2 | `Change two slots round…` → sub-panel | organizer · ≥2 slots · status `open` or `locked` | `swap_slots` (§F) |
+| 2 | `Change the slot count…` (key `raidtrain_resize_button`) → a one-number modal | staff **or the member who started this train** (`may_resize` — NOT the organizer role) · status in `rt.RESIZE_STATUSES` (`open`, `locked`) | `resize_train` (both doors; the site's `POST /api/raidtrains/{id}/size`) — added 2026-12-01, branch `raidtrain-resize` |
 | 2 | `Lock the lineup` when `open`, `Open it for sign-ups` when `locked` — **one button** | organizer · `may_move(status, target)` | `move_train` (§F) |
 | 3 | `Call it off…` (danger) → `panels.NoteModal` | organizer · `may_move(status, "cancelled")` — i.e. `open` or `locked` only | `cancel_train` `:1414` **with `via`** (§F) |
 | 3 | `Back` · `Refresh` | always | — |
@@ -250,7 +251,8 @@ the panel.
 one slot on an open train sees `Give back slot #3`; the organizer of a locked train sees `Put
 somebody in…`, `Change two slots round…`, `Open it for sign-ups`. A staff organizer holding a slot
 on an open train is the worst case — `Give back #N` · `Put somebody in…` · `Change two slots
-round…` · `Lock the lineup` = **four**, and `Give an hour back…` never coexists with `Give back
+round…` · `Lock the lineup` = **four** — **five** since 2026-12-01, with `Change the slot count…`,
+which is Discord's ceiling, so nothing else may join row 2 — and `Give an hour back…` never coexists with `Give back
 #N`. The parametrised test asserts the ceiling.
 
 ⚠️ **`Take an hour…` is the ONLY claim door — there is deliberately no `Take the next open hour`
