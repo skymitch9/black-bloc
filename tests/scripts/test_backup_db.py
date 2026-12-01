@@ -37,8 +37,10 @@ sys.exit(9)
 """
 
 
-def build_db(path: Path, marker: str) -> Path:
+def build_db(path: Path, marker: str, wal: bool = False) -> Path:
     con = sqlite3.connect(path)
+    if wal:
+        con.execute("PRAGMA journal_mode=WAL")
     con.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, body TEXT)")
     con.executemany(
         "INSERT INTO t (body) VALUES (?)", [(f"{marker}-{i}-" + "x" * 200,) for i in range(200)]
@@ -287,3 +289,15 @@ def test_leftover_parts_of_an_earlier_run_are_cleared(env, tmp_path):
     served = build_db(tmp_path / "served.sqlite3", "new")
     run(env, db=served)
     assert not left.exists() and other.exists()
+
+
+def test_a_wal_database_like_the_live_one_passes_and_leaves_no_sidecars(env, tmp_path):
+    served = build_db(tmp_path / "served.sqlite3", "wal", wal=True)
+    assert served.read_bytes()[18:20] == b"\x02\x02"
+    done = run(env, db=served)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert db_lines(env)[-1].endswith("integrity ok")
+    assert day_file(env).read_bytes() == served.read_bytes()
+    assert sorted(p.name for p in env["dir"].iterdir()) == sorted(
+        ["backup.log", day_file(env).name]
+    )

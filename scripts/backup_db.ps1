@@ -70,7 +70,7 @@ if (-not (Test-Path $part)) {
     if ($read -ne 16 -or [Convert]::ToBase64String($head) -ne [Convert]::ToBase64String($magic)) {
         $reason = 'the pulled file is not a SQLite database'
     } elseif (Test-Path $Python) {
-        $check = 'import sqlite3,sys,pathlib;c=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+''?mode=ro'',uri=True);print(c.execute(''PRAGMA integrity_check'').fetchone()[0]);c.close()'
+        $check = 'import sqlite3,sys,pathlib;c=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+''?mode=ro&immutable=1'',uri=True);print(c.execute(''PRAGMA integrity_check'').fetchone()[0]);c.close()'
         $said = @(& $Python -c $check $part 2>$null)
         $rc = $LASTEXITCODE
         $first = if ($said.Count) { "$($said[0])".Trim() } else { '' }
