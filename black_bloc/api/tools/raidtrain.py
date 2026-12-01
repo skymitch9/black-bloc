@@ -14,6 +14,7 @@ from ...cogs.content.raidtrain import (
     list_trains,
     make_event_for,
     move_train,
+    resize_train,
     slots_for,
     swap_slots,
     twitch_login_of,
@@ -37,6 +38,7 @@ from ...raidtrain import (
     event_default,
     filled,
     may_move,
+    may_resize_now,
     move_refusal,
     render_lineup,
 )
@@ -136,6 +138,7 @@ def train_row(guild: Any, row: Any, slots: Any, event: Any = None) -> dict[str, 
         "organizer_id": str(row["organizer_id"]),
         "organizer_name": resolve_one(guild, row["organizer_id"])["display_name"],
         "editable": str(row["status"]) in (OPEN, LOCKED),
+        "resizable": may_resize_now(row["status"]),
     }
 
 
@@ -346,6 +349,34 @@ def build_router(bot: Any) -> APIRouter:
         fresh = await slots_for(db, train_id)
         return await answered_train(guild, db, train, fresh) | {
             "slots": [slot_row(guild, one) for one in fresh],
+            "message": done.message,
+        }
+
+    @router.post("/{train_id}/size")
+    async def raidtrain_size(
+        request: Request, train_id: int, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        """The same per-train lock the sweep and a Discord claim take, held across the write."""
+        who = await writer(request)
+        guild = require_guild(bot)
+        db = require_db(bot)
+        cog = require_cog(bot, COG, FEATURE)
+        async with cog._lock(int(train_id)):
+            train = await wanted_train(guild, db, train_id)
+            done = answered(
+                await resize_train(
+                    bot,
+                    guild,
+                    actor_for(bot, who, guild),
+                    train,
+                    payload.get("slot_count"),
+                    via=VIA_WEBSITE,
+                )
+            )
+        fresh = await get_train(db, guild.id, train_id)
+        slots = await slots_for(db, train_id)
+        return await answered_train(guild, db, fresh, slots) | {
+            "slots": [slot_row(guild, one) for one in slots],
             "message": done.message,
         }
 

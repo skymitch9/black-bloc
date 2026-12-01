@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -30,6 +31,7 @@ ROUTES = [
     ("POST", "/api/raidtrains"),
     ("POST", "/api/raidtrains/1/slots/1"),
     ("POST", "/api/raidtrains/1/swap"),
+    ("POST", "/api/raidtrains/1/size"),
     ("POST", "/api/raidtrains/1/status"),
 ]
 
@@ -45,6 +47,16 @@ class FakeCog:
         self.published: list[int] = []
         self.refreshed: list[int] = []
         self.cancelled: list[tuple[int, str]] = []
+        self.retimed: list[int] = []
+        self.locks: dict[int, asyncio.Lock] = {}
+        self.locked_while: list[bool] = []
+
+    def _lock(self, train_id):
+        return self.locks.setdefault(int(train_id), asyncio.Lock())
+
+    async def retime_scheduled_event(self, guild, train_id):
+        self.locked_while.append(self._lock(train_id).locked())
+        self.retimed.append(int(train_id))
 
     async def publish_lineup(self, guild, train_id):
         self.published.append(int(train_id))

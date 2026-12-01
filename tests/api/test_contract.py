@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import pathlib
@@ -182,6 +183,12 @@ class FakeRaidTrains:
         return None
 
     async def _refresh_lineup(self, guild, train_id) -> None:
+        return None
+
+    def _lock(self, train_id) -> asyncio.Lock:
+        return asyncio.Lock()
+
+    async def retime_scheduled_event(self, guild, train_id) -> None:
         return None
 
     async def cancel_train(self, guild, train, reason, actor) -> int:

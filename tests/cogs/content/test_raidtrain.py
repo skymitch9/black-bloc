@@ -788,7 +788,7 @@ async def test_no_row_on_a_rendered_card_carries_more_than_five_controls(
     for item in interaction.view.children:
         counted[item.row] = counted.get(item.row, 0) + 1
     assert max(counted.values()) <= 5
-    assert counted[2] == 4
+    assert counted[2] == 5
 
 
 # --- the organizer sub-panels --------------------------------------------------------------------
