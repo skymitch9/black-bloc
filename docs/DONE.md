@@ -44,6 +44,12 @@
 > Entries are moved here WHOLE from [`TODO.md`](TODO.md), never summarised, and
 > never edited afterwards. A wrong entry gets a superseding one above it.
 
+## 2026-12-01 - the first scheduled backup on the token ran
+
+Measured Tue 2026-12-01 08:01 Phoenix from `~/black-bloc-backups/backup.log`: the 04:00 scheduled run logged `ok by token`, 15,532,032 bytes, guides tar 5,447,680 bytes. NOT checked: the copy was not opened, and no restore was run. The TODO line, moved whole:
+
+- ⏳ **Backup, one proof owed:** the first SCHEDULED run on the token is Tue 2026-12-01 04:00 - `~/black-bloc-backups/backup.log` should say `ok by token`. Everything else moved to DONE 2026-11-30.
+
 ## 2026-11-30 - the nightly backup has its own Fly token (no more monthly lapse)
 
 **Result, measured Mon 2026-11-30 11:28-11:30 Phoenix** (owner: "I don't want an alert just fix it", then "Yes but in the morning", then "do this, ill confirm whats needed"). (1) The 04:00 scheduled run on the renewed login logged `ok`, 15,470,592 bytes - the proof owed from the entry below. (2) A deploy token scoped to app `black-bloc` was created (name *black-bloc nightly backup (this PC)*, default 20-year expiry) straight into `~/black-bloc-backups/fly-backup-token.txt` - never printed, outside the repo, ACL the owner only. (3) `scripts/backup_db.ps1` loads it as `FLY_ACCESS_TOKEN`, checks it can reach the app before pulling, and logs `ok by token` / `ok by login`. (4) Proved on the token ALONE: with `FLY_CONFIG_DIR` at an empty folder (`whoami` exit 1 there) the script exited 0, `ok by token`, 15,486,976 bytes; the copy opens with `integrity_check` ok. The 04:00 file was kept as `backup-2026-11-30-0400.sqlite3`. The test's own flyctl agent (pid 40452) was stopped and its temp folder removed; the normal login still works. Custody and the re-mint / revoke commands: `access/RECOVERY.md`. ⚠️ NOT verified: a restore; the scheduled run on the token (left in TODO). The session's 09:07 timer never fired (the session was not running then); the owner started this by hand.
