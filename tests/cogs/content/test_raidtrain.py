@@ -2399,3 +2399,25 @@ async def test_a_grown_running_train_is_not_finished_at_its_old_end_and_its_new_
     clock_at(monkeypatch, new_end + timedelta(seconds=1))
     await cog.sweep_once()
     assert (await get_train(db, GUILD, train_id))["status"] == DONE
+
+
+async def test_on_a_running_train_the_panel_puts_somebody_in_and_takes_them_off_again(
+    bot, cog, organizer, alice, db
+):
+    await link(db, ALICE, "alicestreams")
+    train_id = await a_running_train(db)
+    interaction = await open_the_card(cog, bot, organizer, train_id)
+
+    await press(interaction, "Put somebody in…")
+    await pick_one(interaction, "Which slot…", "3")
+    control = picker(interaction.view, "Who takes it?")
+    control._values = [alice]
+    await control.callback(interaction)
+    await press(interaction, "Put them in")
+
+    assert "now belongs to Alice" in interaction.sent
+    assert (await slots_for(db, train_id))[2]["user_id"] == ALICE
+    assert options(interaction, "Take somebody off…") == ["3"]
+    await pick_one(interaction, "Take somebody off…", "3")
+    assert "open again" in interaction.sent
+    assert (await slots_for(db, train_id))[2]["user_id"] is None
