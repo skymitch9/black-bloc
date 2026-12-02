@@ -777,7 +777,7 @@ async def test_a_new_date_and_take_it_off_now_from_the_site(client, sign_in, web
 
     moved = client.post(f"/api/rolemenus/waiting/{ADA}/date", json={"until": soon(60)})
     assert moved.status_code == 200, moved.json()
-    assert moved.json()["entry"]["until"].startswith(soon(60)[:7])
+    assert moved.json()["entry"]["until"][:10] in (soon(60), soon(61))
     assert "web.role_menu.wait_date_changed" in await wf.kinds_in(web.db)
 
     off = client.post(f"/api/rolemenus/waiting/{ADA}/take-off")

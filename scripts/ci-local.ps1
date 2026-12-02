@@ -44,13 +44,18 @@ if ($DockerHost) {
     Write-Host "== Mirroring commit $($sha.Substring(0, 12)) (streamed to $DockerHost, no bind mount)"
     $share = 8
     if ($Cpus -gt 0) { $share = $Cpus }
+    $there = [int](docker info --format "{{.NCPU}}")
+    if ($there -lt 1) { $there = $share }
+    if ($share -gt $there) { $share = $there }
+    $last = $there - 1
+    $first = $there - $share
     $envArgs = ""
     if ($FakeNow) { $env:BB_FAKE_NOW = $FakeNow }
     foreach ($var in Get-ChildItem env: | Where-Object { $_.Name -like "BB_*" -and $_.Name -ne "BB_CI_DOCKER_HOST" }) {
         $envArgs += " -e $($var.Name.ToUpper())"
     }
     $inner = "tar -xf - -C /work && exec python scripts/ci_local.py $Only"
-    $line = "git archive $sha | docker run --rm --init -i --cpus $share --cpu-shares 128 --tmpfs /work:exec,size=1g --tmpfs /tmp:exec,size=4g -e PYTHONPYCACHEPREFIX=/tmp/pycache -e CI=true$envArgs -w /work $image bash -c `"$inner`""
+    $line = "git archive $sha | docker run --rm --init -i --cpuset-cpus $first-$last --cpu-shares 128 --tmpfs /work:exec,size=1g --tmpfs /tmp:exec,size=4g -e PYTHONPYCACHEPREFIX=/tmp/pycache -e CI=true$envArgs -w /work $image bash -c `"$inner`""
     $t0 = Get-Date
     & "$env:SystemRoot\System32\cmd.exe" /d /c $line
     $code = $LASTEXITCODE
