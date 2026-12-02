@@ -14,6 +14,7 @@ from ...cogs.content.raidtrain import (
     list_trains,
     make_event_for,
     move_train,
+    resize_train,
     slots_for,
     swap_slots,
     twitch_login_of,
@@ -23,10 +24,10 @@ from ...events import START_IN_THE_PAST, clamp, get_event, start_error
 from ...golive import parse_ts
 from ...logkinds import VIA_WEBSITE
 from ...raidtrain import (
+    ASSIGN_STATUSES,
     CANCELLED,
     DESCRIPTION_LIMIT,
-    LOCKED,
-    OPEN,
+    LINEUP_STATUSES,
     SLOT_COUNT_MAX,
     SLOT_COUNT_MIN,
     SLOT_MINUTES_MAX,
@@ -37,8 +38,10 @@ from ...raidtrain import (
     event_default,
     filled,
     may_move,
+    may_resize_now,
     move_refusal,
     render_lineup,
+    slot_over,
 )
 from ...timezones import DEFAULT_TZ, START_EXAMPLE, parse_start
 from ..auth import Refused, staff_dependency
@@ -94,7 +97,7 @@ def with_name(guild: Any, user_id: Any) -> dict[str, Any]:
     }
 
 
-def slot_row(guild: Any, row: Any) -> dict[str, Any]:
+def slot_row(guild: Any, row: Any, status: Any = None) -> dict[str, Any]:
     return with_name(guild, row["user_id"]) | {
         "id": row["id"],
         "position": row["position"],
@@ -106,6 +109,7 @@ def slot_row(guild: Any, row: Any) -> dict[str, Any]:
         "reminded_at": row["reminded_at"],
         "checked_in_at": row["checked_in_at"],
         "state": "open" if row["user_id"] is None else "taken",
+        "over": slot_over(status, row, datetime.now(UTC)),
     }
 
 
@@ -135,7 +139,9 @@ def train_row(guild: Any, row: Any, slots: Any, event: Any = None) -> dict[str, 
         "created_at": row["created_at"],
         "organizer_id": str(row["organizer_id"]),
         "organizer_name": resolve_one(guild, row["organizer_id"])["display_name"],
-        "editable": str(row["status"]) in (OPEN, LOCKED),
+        "editable": str(row["status"]) in LINEUP_STATUSES,
+        "assignable": str(row["status"]) in ASSIGN_STATUSES,
+        "resizable": may_resize_now(row["status"]),
     }
 
 
@@ -207,7 +213,7 @@ def build_router(bot: Any) -> APIRouter:
         row = await wanted_train(guild, db, train_id)
         slots = await slots_for(db, train_id)
         return await answered_train(guild, db, row, slots) | {
-            "slots": [slot_row(guild, one) for one in slots],
+            "slots": [slot_row(guild, one, row["status"]) for one in slots],
             "lineup": render_lineup(row, slots),
         }
 
@@ -319,7 +325,7 @@ def build_router(bot: Any) -> APIRouter:
             )
         fresh = await slots_for(db, train_id)
         return await answered_train(guild, db, train, fresh) | {
-            "slots": [slot_row(guild, one) for one in fresh],
+            "slots": [slot_row(guild, one, train["status"]) for one in fresh],
             "message": done.message,
         }
 
@@ -345,7 +351,35 @@ def build_router(bot: Any) -> APIRouter:
         )
         fresh = await slots_for(db, train_id)
         return await answered_train(guild, db, train, fresh) | {
-            "slots": [slot_row(guild, one) for one in fresh],
+            "slots": [slot_row(guild, one, train["status"]) for one in fresh],
+            "message": done.message,
+        }
+
+    @router.post("/{train_id}/size")
+    async def raidtrain_size(
+        request: Request, train_id: int, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        """The same per-train lock the sweep and a Discord claim take, held across the write."""
+        who = await writer(request)
+        guild = require_guild(bot)
+        db = require_db(bot)
+        cog = require_cog(bot, COG, FEATURE)
+        async with cog._lock(int(train_id)):
+            train = await wanted_train(guild, db, train_id)
+            done = answered(
+                await resize_train(
+                    bot,
+                    guild,
+                    actor_for(bot, who, guild),
+                    train,
+                    payload.get("slot_count"),
+                    via=VIA_WEBSITE,
+                )
+            )
+        fresh = await get_train(db, guild.id, train_id)
+        slots = await slots_for(db, train_id)
+        return await answered_train(guild, db, fresh, slots) | {
+            "slots": [slot_row(guild, one, fresh["status"]) for one in slots],
             "message": done.message,
         }
 
@@ -375,7 +409,7 @@ def build_router(bot: Any) -> APIRouter:
         fresh = await get_train(db, guild.id, train_id)
         slots = await slots_for(db, train_id)
         return await answered_train(guild, db, fresh, slots) | {
-            "slots": [slot_row(guild, one) for one in slots],
+            "slots": [slot_row(guild, one, fresh["status"]) for one in slots],
             "message": STATUS_SET.format(title=train["title"], status=wanted),
         }
 

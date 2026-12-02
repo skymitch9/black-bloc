@@ -91,7 +91,7 @@ audience travels down the lineup.
 | D8 | Train chat | a **thread under the lineup post**, created with it (r3dlabs "event group chat") | `raidtrain_thread` bool `true` |
 | D9 | Live check-in + "the train moves" post | when the slot holder has an open go-live session at/after `slot start − 15 min`: stamp `checked_in_at`, post "**{login}** is live — next up **{next}** at {t}" in the thread (or the lineup channel when D8 off) | `raidtrain_live_posts` bool `true` |
 | D10 | Slots per member per train | **1** (0 = unlimited); organizer `assign` ignores the cap | `raidtrain_max_slots_per_member` int |
-| D11 | Locking | organizer `lock`/`unlock` freezes member claims; **auto-lock at train start** (fixed, not a key) | — |
+| D11 | Locking | organizer `lock`/`unlock` freezes member claims; **auto-lock at train start** (fixed, not a key). The owner's 2026-12-01 "Live too" lets staff or the starter resize a running train and organizers fill (or empty) its not-yet-finished hours; member claims stay frozen | — |
 | D12 | Pings on the lineup post | **nobody**; a role when set | `raidtrain_ping_role_id` role, blank |
 | D13 | Discord Scheduled Event for the train | **on** if §J finds the Phase 4 helper reusable without editing `events.py`; otherwise the key ships **`false`** and the report says so | `raidtrain_scheduled_event` bool |
 | D14 | Logging | per-feature level like every cog | `raidtrain_log_level` level `important` |

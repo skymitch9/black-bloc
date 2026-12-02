@@ -36,6 +36,8 @@ import {
 
 const state = { scope: 'upcoming', query: '' };
 const shown = { id: null };
+const RESIZE_KEYS = { button: 'raidtrain_resize_button', label: 'raidtrain_resize_label' };
+const resizeWords = { button: '', label: '' };
 let refresh = () => {};
 let deepLinked = false;
 
@@ -264,6 +266,25 @@ function swapCard(train, say) {
   ]);
 }
 
+function resizeCard(train, say) {
+  const count = el('input', { class: 'input', type: 'number', min: '1', max: '24', value: String(train.slots_total) });
+  const set = button(resizeWords.button.replace(/…$/, '') || RESIZE_KEYS.button, async () => {
+    const done = await run(say, () => send(`/api/raidtrains/${train.id}/size`, 'POST', {
+      slot_count: count.value.trim(),
+    }), (found) => found?.message);
+    await after(train, done);
+  });
+  return card(null, [
+    field(resizeWords.label || RESIZE_KEYS.label, count),
+    bar([set]),
+  ]);
+}
+
+function settledLine(train, say) {
+  if (train.editable) return swapCard(train, say);
+  return train.assignable ? null : sayNothing(SETTLED);
+}
+
 function trainDrawer(train, say, message) {
   if (message) say.say(message, 'ok');
   const grid = table([
@@ -273,7 +294,7 @@ function trainDrawer(train, say, message) {
     { label: 'Twitch', cell: (row) => row.login },
     { label: '', cell: (row) => row.checked },
     { label: '', cell: (row) => row.tools },
-  ], (train.slots || []).map((slot) => slotRow(train, slot, say, train.editable)), {
+  ], (train.slots || []).map((slot) => slotRow(train, slot, say, train.assignable && !slot.over)), {
     empty: NO_SLOTS,
   });
   return [
@@ -286,7 +307,8 @@ function trainDrawer(train, say, message) {
     moveBar(train, say),
     eventCard(train, say),
     grid,
-    train.editable ? swapCard(train, say) : sayNothing(SETTLED),
+    train.resizable ? resizeCard(train, say) : null,
+    settledLine(train, say),
   ];
 }
 
@@ -431,6 +453,10 @@ async function load() {
   await names(idsIn(rows, ['organizer_id']));
   const specs = settingsNamespace(await settings(), 'raidtrain');
   const held = specs.find((spec) => spec.key === 'raidtrain_event_default');
+  for (const [name, key] of Object.entries(RESIZE_KEYS)) {
+    const spec = specs.find((one) => one.key === key);
+    resizeWords[name] = spec ? String(spec.value ?? spec.default ?? '') : '';
+  }
   const say = sayAgain('raidtrains', notice());
 
   document.getElementById('dash').replaceChildren(

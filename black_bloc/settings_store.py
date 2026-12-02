@@ -12848,6 +12848,153 @@ KEY_MAX[ROLE_AUDIT_STALE_KEY] = 1440
 KEY_MIN[ROLE_AUDIT_NUDGE_KEY] = 0
 KEY_MAX[ROLE_AUDIT_NUDGE_KEY] = 1000
 
+RAIDTRAIN_RESIZE_BUTTON_KEY = "raidtrain_resize_button"
+RAIDTRAIN_RESIZE_TITLE_KEY = "raidtrain_resize_title"
+RAIDTRAIN_RESIZE_LABEL_KEY = "raidtrain_resize_label"
+RAIDTRAIN_RESIZE_DONE_KEY = "raidtrain_resize_done"
+RAIDTRAIN_RESIZE_SAME_KEY = "raidtrain_resize_same"
+RAIDTRAIN_RESIZE_RANGE_KEY = "raidtrain_resize_range"
+RAIDTRAIN_RESIZE_NOT_NOW_KEY = "raidtrain_resize_not_now"
+RAIDTRAIN_RESIZE_TAKEN_KEY = "raidtrain_resize_taken"
+RAIDTRAIN_RESIZE_RACED_KEY = "raidtrain_resize_raced"
+RAIDTRAIN_RESIZE_UNREADABLE_KEY = "raidtrain_resize_unreadable"
+RAIDTRAIN_RESIZE_NOT_ALLOWED_KEY = "raidtrain_resize_not_allowed"
+RAIDTRAIN_RESIZE_EVENT_KEPT_KEY = "raidtrain_resize_event_kept"
+RAIDTRAIN_RESIZE_STARTED_KEY = "raidtrain_resize_started"
+RAIDTRAIN_SLOT_OVER_KEY = "raidtrain_slot_over"
+RAIDTRAIN_RESIZE_SHORT = 45
+RAIDTRAIN_RESIZE_BUTTON_LIMIT = 80
+RAIDTRAIN_RESIZE_TOO_LONG = (
+    "That is {length} characters, and Discord shows at most {limit} there, so it was not saved. "
+    "Shorten it and save again."
+)
+RAIDTRAIN_RESIZE_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
+    RAIDTRAIN_RESIZE_BUTTON_KEY: (
+        "Change the slot count…",
+        (),
+        "the button on a raid train's card that changes how many slots it has, and the button "
+        "beside the number on the Raid trains page. At most 80 characters",
+    ),
+    RAIDTRAIN_RESIZE_TITLE_KEY: (
+        "Change the slot count",
+        (),
+        "the heading of the box that asks for a raid train's new number of slots. At most 45 "
+        "characters",
+    ),
+    RAIDTRAIN_RESIZE_LABEL_KEY: (
+        "How many slots",
+        (),
+        "the label over the number in that box and on the Raid trains page. At most 45 "
+        "characters",
+    ),
+    RAIDTRAIN_RESIZE_DONE_KEY: (
+        "**{title}** now has {count} slot(s); it had {before}.",
+        ("title", "count", "before"),
+        "what is said once a raid train's slot count has changed. It takes {title} {count} "
+        "{before}",
+    ),
+    RAIDTRAIN_RESIZE_SAME_KEY: (
+        "**{title}** already has {count} slot(s), so nothing changed.",
+        ("title", "count"),
+        "what is said when the number typed is the one the train already has. It takes {title} "
+        "{count}",
+    ),
+    RAIDTRAIN_RESIZE_RANGE_KEY: (
+        "**{given}** is not a number of slots Black Bloc can use, so nothing changed. A raid "
+        "train runs {min} to {max} slots.",
+        ("given", "min", "max"),
+        "the refusal of a slot count that is not a whole number in range. It takes {given} {min} "
+        "{max}",
+    ),
+    RAIDTRAIN_RESIZE_NOT_NOW_KEY: (
+        "**{title}** is **{status}**, so its slot count cannot change. Only a train that is "
+        "{allowed} can.",
+        ("title", "status", "allowed"),
+        "the refusal once a train has finished or been called off. It takes {title} {status} "
+        "{allowed}",
+    ),
+    RAIDTRAIN_RESIZE_TAKEN_KEY: (
+        "Slot(s) {positions} on **{title}** are taken, so it still has {count} slot(s) and "
+        "nothing changed. Take them off or move them to an earlier slot first.",
+        ("positions", "title", "count"),
+        "the refusal of a shorter train while a slot that would go is taken. It takes "
+        "{positions} {title} {count}",
+    ),
+    RAIDTRAIN_RESIZE_RACED_KEY: (
+        "A slot on **{title}** was taken while it was being shortened, so it still has {count} "
+        "slot(s) and nothing changed. Look at the lineup and try again.",
+        ("title", "count"),
+        "the refusal when somebody claimed a slot in the same moment. It takes {title} {count}",
+    ),
+    RAIDTRAIN_RESIZE_UNREADABLE_KEY: (
+        "**{title}** has a time Black Bloc cannot read, so no slot was added. Tell a Lead — the "
+        "train itself is fine.",
+        ("title",),
+        "the refusal of a longer train whose times cannot be read. It takes {title}",
+    ),
+    RAIDTRAIN_RESIZE_NOT_ALLOWED_KEY: (
+        "Only staff or {starter}, who started **{title}**, can change how many slots it has, so "
+        "nothing changed.",
+        ("starter", "title"),
+        "the refusal of anyone else who presses the button. It takes {starter} {title}",
+    ),
+    RAIDTRAIN_RESIZE_EVENT_KEPT_KEY: (
+        "Event **#{event_id}** keeps its own end time.",
+        ("event_id",),
+        "the line added when the train carries an event, which is not re-timed. It takes "
+        "{event_id}",
+    ),
+    RAIDTRAIN_RESIZE_STARTED_KEY: (
+        "Slot(s) {positions} on **{title}** have already started, so it still has {count} "
+        "slot(s) and nothing changed. A running train only loses open slots that are still "
+        "ahead.",
+        ("positions", "title", "count"),
+        "the refusal of a shorter running train while a slot that would go has already begun. "
+        "It takes {positions} {title} {count}",
+    ),
+}
+RAIDTRAIN_SLOT_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
+    RAIDTRAIN_SLOT_OVER_KEY: (
+        "Slot **#{position}** on **{title}** is already over, so nothing was changed. Only an "
+        "hour that has not finished can be filled or emptied.",
+        ("position", "title"),
+        "the refusal of putting somebody into, or taking somebody off, an hour of a running "
+        "train that has finished. It takes {position} {title}",
+    ),
+}
+RAIDTRAIN_WORDS = RAIDTRAIN_RESIZE_WORDS | RAIDTRAIN_SLOT_WORDS
+RAIDTRAIN_RESIZE_LIMITS: dict[str, int] = {
+    RAIDTRAIN_RESIZE_BUTTON_KEY: RAIDTRAIN_RESIZE_BUTTON_LIMIT,
+    RAIDTRAIN_RESIZE_TITLE_KEY: RAIDTRAIN_RESIZE_SHORT,
+    RAIDTRAIN_RESIZE_LABEL_KEY: RAIDTRAIN_RESIZE_SHORT,
+}
+RAIDTRAIN_RESIZE_DEFAULTS: dict[str, str] = {
+    key: default for key, (default, _, _) in RAIDTRAIN_RESIZE_WORDS.items()
+}
+RAIDTRAIN_WORD_DEFAULTS: dict[str, str] = {
+    key: default for key, (default, _, _) in RAIDTRAIN_WORDS.items()
+}
+
+
+def checked_within(fields: tuple[str, ...], limit: int | None) -> Any:
+    def check(given: Any) -> str:
+        text = _checked_words(given, fields)
+        if limit is not None and len(text) > limit:
+            raise SettingError(RAIDTRAIN_RESIZE_TOO_LONG.format(length=len(text), limit=limit))
+        return text
+
+    return check
+
+
+KEY_TYPES.update({key: "text" for key in RAIDTRAIN_WORDS})
+KEY_HELP.update({key: said for key, (_, _, said) in RAIDTRAIN_WORDS.items()})
+TEXT_CHECKS.update(
+    {
+        key: checked_within(fields, RAIDTRAIN_RESIZE_LIMITS.get(key))
+        for key, (_, fields, _) in RAIDTRAIN_WORDS.items()
+    }
+)
+
 COMMITTEE_ROLE_ID = 1316914599345262632
 VIEW_PAGE_WORDS: dict[str, str] = {
     "overview": "Overview",
@@ -13757,6 +13904,8 @@ class SettingsStore:
         if key in ROLE_AUDIT_DEFAULTS:
             value = ROLE_AUDIT_DEFAULTS[key]
             return list(value) if isinstance(value, list) else value
+        if key in RAIDTRAIN_WORD_DEFAULTS:
+            return RAIDTRAIN_WORD_DEFAULTS[key]
         if key.endswith("_log_level"):
             return LEVEL_DEFAULT
         if KEY_TYPES.get(key) in ("channels", "roles"):

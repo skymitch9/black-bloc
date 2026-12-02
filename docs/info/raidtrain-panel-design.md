@@ -237,11 +237,12 @@ the panel.
 | Row | Control | Rendered when | Shared function |
 |---|---|---|---|
 | 0 | `Select` **`Take an hour…`** over the OPEN slots (`open_positions` `raidtrain.py:155`), each option its `#N` and its `<t:…:t>` window | status `open` · an open slot exists · `caps_ok(slots, actor, raidtrain_max_slots_per_member)` · (`raidtrain_require_link` off **or** `twitch_login_of` `:299` returns a login) | `claim_slot` (§F) |
-| 1 | `Select` **`Take somebody off…`** over the TAKEN slots, each option naming the holder | organizer · at least one taken slot | `unassign_slot` (§F) |
+| 1 | `Select` **`Take somebody off…`** over the TAKEN slots, each option naming the holder | organizer · at least one taken slot · status `open`, `locked` or `live` (`rt.ASSIGN_STATUSES`); on a `live` train only the slots that have **not ended** (`rt.still_ahead`) — 2026-12-01 "Live too" | `unassign_slot` (§F) |
 | 2 | `Give back slot #N` | the actor holds **exactly one** slot here (`slots_held` `raidtrain.py:142`) · status `open` | `release_slot` (§F) |
 | 2 | `Give an hour back…` → sub-panel | the actor holds **more than one** · status `open` | `release_slot` |
-| 2 | `Put somebody in…` → sub-panel | organizer · status `open` or `locked` | `assign_slot` (§F) |
-| 2 | `Change two slots round…` → sub-panel | organizer · ≥2 slots · status `open` or `locked` | `swap_slots` (§F) |
+| 2 | `Put somebody in…` → sub-panel | organizer · status `open`, `locked` or `live` (`rt.ASSIGN_STATUSES`); on a `live` train only while some slot has not ended (`fillable`), and its slot select lists only those | `assign_slot` (§F); a finished hour is refused in words (`hour_over`, key `raidtrain_slot_over`) |
+| 2 | `Change two slots round…` → sub-panel | organizer · ≥2 slots · status `open` or `locked` (`rt.LINEUP_STATUSES` — never `live`) | `swap_slots` (§F) |
+| 2 | `Change the slot count…` (key `raidtrain_resize_button`) → a one-number modal | staff **or the member who started this train** (`may_resize` — NOT the organizer role) · status in `rt.RESIZE_STATUSES` (`open`, `locked`, `live`) | `resize_train` (both doors; the site's `POST /api/raidtrains/{id}/size`) — added 2026-12-01, branch `raidtrain-resize`; ~~`open`, `locked` only~~ `live` added the same day (owner: "Live too"): a running train loses only EMPTY slots that have not begun (key `raidtrain_resize_started`) |
 | 2 | `Lock the lineup` when `open`, `Open it for sign-ups` when `locked` — **one button** | organizer · `may_move(status, target)` | `move_train` (§F) |
 | 3 | `Call it off…` (danger) → `panels.NoteModal` | organizer · `may_move(status, "cancelled")` — i.e. `open` or `locked` only | `cancel_train` `:1414` **with `via`** (§F) |
 | 3 | `Back` · `Refresh` | always | — |
@@ -250,8 +251,11 @@ the panel.
 one slot on an open train sees `Give back slot #3`; the organizer of a locked train sees `Put
 somebody in…`, `Change two slots round…`, `Open it for sign-ups`. A staff organizer holding a slot
 on an open train is the worst case — `Give back #N` · `Put somebody in…` · `Change two slots
-round…` · `Lock the lineup` = **four**, and `Give an hour back…` never coexists with `Give back
-#N`. The parametrised test asserts the ceiling.
+round…` · `Lock the lineup` = **four** — **five** since 2026-12-01, with `Change the slot count…`,
+which is Discord's ceiling, so nothing else may join row 2 — and `Give an hour back…` never coexists with `Give back
+#N`. The parametrised test asserts the ceiling. On a `live` train an organizer's row 2 is `Put somebody in…` ·
+`Change the slot count…` and nothing else: members claim nothing once a train has started, and Swap, Lock,
+Make an event and Call it off stay with trains that have not.
 
 ⚠️ **`Take an hour…` is the ONLY claim door — there is deliberately no `Take the next open hour`
 button beside it.** Today `/raidtrain claim` takes an optional slot and falls back to
@@ -269,7 +273,7 @@ rewrote it — measured, correct as it stands) and it becomes a field on the car
 
 ### The sub-panels
 
-**`Put somebody in…`** (organizer) — row 0 `Select` over **all** slots (assigning over a taken seat
+**`Put somebody in…`** (organizer) — row 0 `Select` over **all** slots — on a `live` train only those not yet ended (`rt.still_ahead`), and no select at all when none are left (2026-12-01) — (assigning over a taken seat
 is deliberate; `_assign` `:1257` empties first); row 1 `UserSelect` "Who takes it?"; row 2 `Put them
 in` · `Back`. The confirm re-reads both picks and calls `assign_slot`. `MEMBER_NOT_LINKED` `:121`
 stays its refusal — it depends on a value chosen *after* the control renders, so it is a worded

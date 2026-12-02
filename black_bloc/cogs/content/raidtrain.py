@@ -96,8 +96,23 @@ from ...settings_store import (
     DB_UNAVAILABLE,
     GUILD_ONLY,
     RAIDTRAIN_MODES,
+    RAIDTRAIN_RESIZE_DEFAULTS,
+    RAIDTRAIN_RESIZE_DONE_KEY,
+    RAIDTRAIN_RESIZE_EVENT_KEPT_KEY,
+    RAIDTRAIN_RESIZE_LABEL_KEY,
+    RAIDTRAIN_RESIZE_NOT_ALLOWED_KEY,
+    RAIDTRAIN_RESIZE_NOT_NOW_KEY,
+    RAIDTRAIN_RESIZE_RACED_KEY,
+    RAIDTRAIN_RESIZE_RANGE_KEY,
+    RAIDTRAIN_RESIZE_SAME_KEY,
+    RAIDTRAIN_RESIZE_SHORT,
+    RAIDTRAIN_RESIZE_STARTED_KEY,
+    RAIDTRAIN_RESIZE_TAKEN_KEY,
+    RAIDTRAIN_RESIZE_TITLE_KEY,
+    RAIDTRAIN_RESIZE_UNREADABLE_KEY,
     RAIDTRAIN_SCHEDULED_NAME_KEY,
     RAIDTRAIN_SCHEDULED_NAME_TEMPLATE,
+    RAIDTRAIN_SLOT_OVER_KEY,
     SettingError,
     coerce_value,
 )
@@ -119,6 +134,10 @@ ALREADY_EMPTY_CODE = "already_empty"
 NOT_LINKED_CODE = "not_linked"
 BAD_MOVE_CODE = "bad_move"
 EVENT_EXISTS_CODE = "event_exists"
+BAD_SIZE_CODE = "bad_size"
+NOT_FOUND_CODE = "not_found"
+SLOT_STARTED_CODE = "slot_started"
+SLOT_OVER_CODE = "slot_over"
 
 NOT_AN_ORGANIZER = (
     "Building a raid train's lineup is for {who}, so nothing was changed. Ask one of them to "
@@ -324,6 +343,53 @@ async def set_status(db: Any, train_id: int, status: str, *, reason: Any = None)
     await db.conn.commit()
 
 
+async def grow_train(db: Any, train_id: int, added: Any, count: int) -> None:
+    await db.conn.executemany(
+        "INSERT INTO raid_slots(train_id, position, starts_at, ends_at) VALUES (?, ?, ?, ?)",
+        [
+            (
+                int(train_id),
+                int(position),
+                start.astimezone(UTC).isoformat(),
+                finish.astimezone(UTC).isoformat(),
+            )
+            for position, start, finish in added
+        ],
+    )
+    await db.conn.execute(
+        "UPDATE raid_trains SET slot_count = ?, updated_at = ? WHERE id = ?",
+        (int(count), now_iso(), int(train_id)),
+    )
+    await db.conn.commit()
+
+
+async def drop_tail(
+    db: Any, train_id: int, first: int, expected: int, count: int, *, begun_by: Any = None
+) -> bool:
+    """One DELETE takes the whole tail or none of it; False when a tail slot was taken meanwhile."""
+    begun = ""
+    params: tuple[Any, ...] = (int(train_id), int(first), int(train_id), int(first))
+    if begun_by is not None:
+        begun = " OR julianday(held.starts_at) <= julianday(?)"
+        params += (begun_by.astimezone(UTC).isoformat(),)
+    cur = await db.conn.execute(
+        "DELETE FROM raid_slots WHERE train_id = ? AND position >= ? AND NOT EXISTS ("
+        "SELECT 1 FROM raid_slots AS held WHERE held.train_id = ? AND held.position >= ? "
+        f"AND (held.user_id IS NOT NULL{begun}))",
+        params,
+    )
+    if cur.rowcount != int(expected):
+        if cur.rowcount:
+            await db.conn.rollback()
+        return False
+    await db.conn.execute(
+        "UPDATE raid_trains SET slot_count = ?, updated_at = ? WHERE id = ?",
+        (int(count), now_iso(), int(train_id)),
+    )
+    await db.conn.commit()
+    return True
+
+
 async def set_event(db: Any, train_id: int, event_id: Any) -> None:
     await db.conn.execute(
         "UPDATE raid_trains SET event_id = ?, updated_at = ? WHERE id = ?",
@@ -523,6 +589,23 @@ async def release_slot(
     )
 
 
+def hour_over(bot: Any, guild: Any, train: Any, slot: Any) -> Outcome | None:
+    """Both doors' put-in and take-off ask here: a finished hour of a running train is history."""
+    if not rt.slot_over(train["status"], slot, datetime.now(UTC)):
+        return None
+    return refusal(
+        rt.resize_word(
+            bot.store,
+            guild.id,
+            RAIDTRAIN_SLOT_OVER_KEY,
+            position=int(slot["position"]),
+            title=train["title"],
+        ),
+        SLOT_OVER_CODE,
+        409,
+    )
+
+
 async def assign_slot(
     bot: Any,
     guild: Any,
@@ -546,6 +629,9 @@ async def assign_slot(
         return refusal(
             SLOT_UNKNOWN.format(position=position, last=len(slots)), NO_SUCH_SLOT_CODE, 404
         )
+    over = hour_over(bot, guild, train, wanted)
+    if over is not None:
+        return over
     if wanted["user_id"] is not None:
         await empty_slot(bot.db, wanted["id"])
     if not await take_slot(bot.db, wanted["id"], member_id, login, actor_id(actor)):
@@ -580,6 +666,9 @@ async def unassign_slot(
         return refusal(
             SLOT_UNKNOWN.format(position=position, last=len(slots)), NO_SUCH_SLOT_CODE, 404
         )
+    over = hour_over(bot, guild, train, wanted)
+    if over is not None:
+        return over
     held_by = wanted["user_id"]
     if not await empty_slot(bot.db, wanted["id"]):
         return refusal(NOBODY_THERE.format(position=position), ALREADY_EMPTY_CODE, 409)
@@ -646,6 +735,131 @@ async def move_train(
     else:
         said = MOVED_NOW.format(title=train["title"], status=to)
     return Outcome(True, said, value=to)
+
+
+def may_resize(bot: Any, member: Any, train: Any) -> bool:
+    return rt.may_resize_as(
+        staff=bool(bot.store.is_staff(member)),
+        member_id=getattr(member, "id", None),
+        organizer_id=_row(train, "organizer_id"),
+    )
+
+
+async def resize_train(
+    bot: Any, guild: Any, actor: Any, train: Any, wanted: Any, *, via: str = VIA_DISCORD
+) -> Outcome:
+    """The caller holds the train's lock; `drop_tail`'s one DELETE is the second half of it."""
+    store = bot.store
+
+    def word(key: str, **fields: Any) -> str:
+        return rt.resize_word(store, guild.id, key, **fields)
+
+    fresh = await get_train(bot.db, guild.id, train["id"])
+    if fresh is None:
+        return refusal(NO_SUCH_TRAIN.format(train=str(train["id"])), NOT_FOUND_CODE, 404)
+    title = fresh["title"]
+    status = str(fresh["status"])
+    if not rt.may_resize_now(status):
+        return refusal(
+            word(
+                RAIDTRAIN_RESIZE_NOT_NOW_KEY,
+                title=title,
+                status=status,
+                allowed=rt.statuses_word(rt.RESIZE_STATUSES),
+            ),
+            BAD_MOVE_CODE,
+            409,
+        )
+    count = rt.read_count(wanted)
+    if count is None:
+        return refusal(
+            word(
+                RAIDTRAIN_RESIZE_RANGE_KEY,
+                given=clamp("" if wanted is None else str(wanted), 40) or "nothing",
+                min=rt.SLOT_COUNT_MIN,
+                max=rt.SLOT_COUNT_MAX,
+            ),
+            BAD_SIZE_CODE,
+            400,
+        )
+    now = datetime.now(UTC)
+    plan = rt.resize_plan(fresh, await slots_for(bot.db, fresh["id"]), count, now)
+    if plan is None:
+        return refusal(word(RAIDTRAIN_RESIZE_UNREADABLE_KEY, title=title), REFUSED, 409)
+    if plan.after == plan.before:
+        return Outcome(True, word(RAIDTRAIN_RESIZE_SAME_KEY, title=title, count=count), value=count)
+    stuck = shrink_refusal(word, title, plan)
+    if stuck is not None:
+        return stuck
+    if plan.added:
+        await grow_train(bot.db, fresh["id"], plan.added, count)
+    elif not await drop_tail(
+        bot.db,
+        fresh["id"],
+        min(plan.removed),
+        len(plan.removed),
+        count,
+        begun_by=datetime.now(UTC) if status in rt.CLOCK_STATUSES else None,
+    ):
+        again = rt.resize_plan(
+            fresh, await slots_for(bot.db, fresh["id"]), count, datetime.now(UTC)
+        )
+        if again is not None and again.started:
+            return shrink_refusal(word, title, again)
+        return refusal(
+            word(RAIDTRAIN_RESIZE_RACED_KEY, title=title, count=plan.before),
+            SLOT_TAKEN_CODE,
+            409,
+        )
+    await log_action(
+        bot,
+        guild,
+        kind_via("raidtrain.resize", via),
+        actor=actor,
+        details={
+            "train_id": fresh["id"],
+            "title": title,
+            "from": plan.before,
+            "to": count,
+            "via": via,
+        },
+    )
+    await redraw(bot, guild, fresh["id"])
+    cog = raid_cog(bot)
+    if cog is not None:
+        await cog.retime_scheduled_event(guild, int(fresh["id"]))
+    said = word(RAIDTRAIN_RESIZE_DONE_KEY, title=title, count=count, before=plan.before)
+    event_id = _row(fresh, "event_id")
+    if event_id:
+        said = f"{said} {word(RAIDTRAIN_RESIZE_EVENT_KEPT_KEY, event_id=int(event_id))}"
+    return Outcome(True, said, value=count)
+
+
+def shrink_refusal(word: Any, title: Any, plan: Any) -> Outcome | None:
+    """A begun slot is named before a taken one: taking somebody off would not free it."""
+    if plan.started:
+        return refusal(
+            word(
+                RAIDTRAIN_RESIZE_STARTED_KEY,
+                positions=rt.positions_list(plan.started),
+                title=title,
+                count=plan.before,
+            ),
+            SLOT_STARTED_CODE,
+            409,
+        )
+    if plan.taken:
+        return refusal(
+            word(
+                RAIDTRAIN_RESIZE_TAKEN_KEY,
+                positions=rt.positions_list(plan.taken),
+                title=title,
+                count=plan.before,
+            ),
+            SLOT_TAKEN_CODE,
+            409,
+        )
+    return None
 
 
 def event_where(bot: Any, guild: Any, slots: Any) -> Where:
@@ -1152,6 +1366,7 @@ async def build_card(
     view = RaidPanel(minutes_for(bot, guild.id))
     view.where = CARD
     view.train_id = int(train["id"])
+    ahead = rt.still_ahead(train["status"], slots, datetime.now(UTC))
     picks = rt.card_selects(
         train["status"],
         organizer=organizer,
@@ -1163,19 +1378,19 @@ async def build_card(
             linked=bool(login),
             require_link=require,
         ),
-        has_taken=bool(rt.taken_positions(slots)),
+        has_taken=bool(rt.taken_positions(ahead)),
     )
     if rt.CLAIM_SELECT in picks:
         view.add_item(SlotPick(slots, rt.OPEN_SLOTS, CLAIM_PLACEHOLDER, DO_CLAIM, row=0))
     if rt.TAKE_OFF_SELECT in picks:
         view.add_item(
             SlotPick(
-                slots,
+                ahead,
                 rt.TAKEN_SLOTS,
                 TAKE_OFF_PLACEHOLDER,
                 DO_UNASSIGN,
                 row=1,
-                names=names_in(guild, slots),
+                names=names_in(guild, ahead),
             )
         )
     for move in rt.card_buttons(
@@ -1185,6 +1400,9 @@ async def build_card(
         slot_count=len(slots),
         staff=staff,
         has_event=bool(_row(train, "event_id")),
+        resizer=may_resize(bot, actor, train),
+        resize_label=rt.resize_label(bot.store, guild.id),
+        fillable=bool(ahead),
     ):
         view.add_item(MoveButton(move))
     return (embed, view)
@@ -1276,16 +1494,18 @@ async def build_put_in(
     view.train_id = int(train["id"])
     view.first = previous.first
     view.member_id = previous.member_id
-    view.add_item(
-        SlotPick(
-            slots,
-            rt.ALL_SLOTS,
-            SLOT_PLACEHOLDER,
-            DO_SEAT,
-            row=0,
-            names=names_in(guild, slots),
+    ahead = rt.still_ahead(train["status"], slots, datetime.now(UTC))
+    if ahead:
+        view.add_item(
+            SlotPick(
+                ahead,
+                rt.ALL_SLOTS,
+                SLOT_PLACEHOLDER,
+                DO_SEAT,
+                row=0,
+                names=names_in(guild, ahead),
+            )
         )
-    )
     view.add_item(WhoPick(row=1))
     view.add_item(MoveButton(rt.PUT_THEM_IN_MOVE))
     view.add_item(MoveButton(rt.BACK_MOVE._replace(row=2)))
@@ -1628,6 +1848,77 @@ async def run_cancel(interaction: discord.Interaction, view: Any, reason: str) -
     await run_move(interaction, view, calling_off)
 
 
+async def still_resizer(interaction: discord.Interaction, train: Any) -> bool:
+    bot = interaction.client
+    return await still_allowed(
+        interaction,
+        may_resize(bot, interaction.user, train),
+        rt.resize_word(
+            bot.store,
+            interaction.guild.id,
+            RAIDTRAIN_RESIZE_NOT_ALLOWED_KEY,
+            starter=f"<@{int(train['organizer_id'])}>",
+            title=train["title"],
+        ),
+    )
+
+
+async def open_resize(interaction: discord.Interaction, view: Any) -> None:
+    bot = interaction.client
+    if not await db_up(interaction):
+        return
+    train = await get_train(bot.db, interaction.guild.id, view.train_id)
+    if train is None:
+        await answer(interaction, NO_SUCH_TRAIN.format(train=str(view.train_id)))
+        return
+    if not await still_resizer(interaction, train):
+        return
+    store, guild_id = bot.store, interaction.guild.id
+    if not rt.may_resize_now(train["status"]):
+        await answer(
+            interaction,
+            rt.resize_word(
+                store,
+                guild_id,
+                RAIDTRAIN_RESIZE_NOT_NOW_KEY,
+                title=train["title"],
+                status=train["status"],
+                allowed=rt.statuses_word(rt.RESIZE_STATUSES),
+            ),
+        )
+        return
+    await interaction.response.send_modal(
+        ResizeModal(
+            title=rt.resize_word(
+                store, guild_id, RAIDTRAIN_RESIZE_TITLE_KEY, RAIDTRAIN_RESIZE_SHORT
+            ),
+            label=rt.resize_word(
+                store, guild_id, RAIDTRAIN_RESIZE_LABEL_KEY, RAIDTRAIN_RESIZE_SHORT
+            ),
+            current=len(await slots_for(bot.db, train["id"])),
+            previous=view,
+            on_submit=lambda one, text: run_resize(one, view, text),
+        )
+    )
+
+
+async def run_resize(interaction: discord.Interaction, view: Any, given: str) -> None:
+    """The card may be minutes old, so the gate and the train are both asked again here."""
+    bot = interaction.client
+    if not await db_up(interaction):
+        return
+    train = await get_train(bot.db, interaction.guild.id, view.train_id)
+    if train is not None and not await still_resizer(interaction, train):
+        return
+    if not await opened(interaction):
+        return
+    await run_move(
+        interaction,
+        view,
+        lambda fresh: resize_train(bot, interaction.guild, interaction.user, fresh, given),
+    )
+
+
 async def run_mode(interaction: discord.Interaction, view: Any, wanted: str) -> None:
     if not await still_staff(interaction):
         return
@@ -1900,6 +2191,34 @@ class TrainZoneModal(WhenZoneModal):
 # --- the controls --------------------------------------------------------------------------------
 
 
+class ResizeModal(AnswersErrors, discord.ui.Modal):
+    count = discord.ui.TextInput(label="How many slots", max_length=3)
+
+    def __init__(
+        self,
+        *,
+        title: str = RAIDTRAIN_RESIZE_DEFAULTS[RAIDTRAIN_RESIZE_TITLE_KEY],
+        label: str = RAIDTRAIN_RESIZE_DEFAULTS[RAIDTRAIN_RESIZE_LABEL_KEY],
+        current: Any = None,
+        previous: Any = None,
+        on_submit: Any = None,
+    ) -> None:
+        super().__init__(
+            title=clamp(title, MODAL_TITLE_LIMIT)
+            or RAIDTRAIN_RESIZE_DEFAULTS[RAIDTRAIN_RESIZE_TITLE_KEY]
+        )
+        self.count.label = (
+            clamp(label, MODAL_TITLE_LIMIT) or RAIDTRAIN_RESIZE_DEFAULTS[RAIDTRAIN_RESIZE_LABEL_KEY]
+        )
+        self.count.default = None if current is None else str(current)
+        self.previous = previous
+        self.takes = on_submit
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if self.takes is not None:
+            await self.takes(interaction, str(self.count))
+
+
 class MoveButton(discord.ui.Button):
     def __init__(self, move: Any) -> None:
         super().__init__(label=move.label, style=STYLES[move.style], row=move.row)
@@ -1938,6 +2257,8 @@ class MoveButton(discord.ui.Button):
             await start_new_train(interaction, view)
         elif action == rt.MAKE_EVENT:
             await run_make_event(interaction, view)
+        elif action == rt.RESIZE:
+            await open_resize(interaction, view)
         else:
             await self.open_modal(interaction, view, action)
 
@@ -2576,6 +2897,39 @@ class RaidTrains(commands.Cog):
                 guild,
                 "raidtrain.cancel_scheduled_failed",
                 details={"train_id": train["id"], "reason": f"{type(exc).__name__}: {exc}"},
+            )
+
+    async def retime_scheduled_event(self, guild: Any, train_id: int) -> None:
+        """Discord's calendar follows a resized train; a failure is logged and never undoes it."""
+        train = await get_train(self.bot.db, guild.id, train_id)
+        scheduled_id = _row(train, "scheduled_event_id")
+        if not scheduled_id:
+            return
+        from ...events import find_scheduled_event
+        from ...raidtrain import ends_at as train_ends_at
+
+        finishes = train_ends_at(train, await slots_for(self.bot.db, train_id))
+        details = {"train_id": train_id, "scheduled_event_id": int(scheduled_id)}
+        if getattr(self.bot, "guard", None) is not None:
+            await log_action(
+                self.bot,
+                guild,
+                "raidtrain.would_resize_scheduled",
+                details=details | {"reason": "test_mode"},
+            )
+            return
+        try:
+            found = await find_scheduled_event(guild, int(scheduled_id))
+            if found is None or finishes is None:
+                raise ValueError("Discord has no such scheduled event, or its end is unreadable")
+            await found.edit(end_time=finishes, reason=f"Black Bloc raid train {train_id} resized")
+        except (*NETWORK_ERRORS, TypeError) as exc:
+            log.warning("raidtrain: could not move the calendar end for %s: %s", train_id, exc)
+            await log_action(
+                self.bot,
+                guild,
+                "raidtrain.resize_scheduled_failed",
+                details=details | {"reason": f"{type(exc).__name__}: {exc}"},
             )
 
     async def _refresh_lineup(self, guild: Any, train_id: int) -> None:

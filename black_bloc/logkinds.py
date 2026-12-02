@@ -766,6 +766,7 @@ ROUTINE: frozenset[str] = frozenset(
         "raidtrain.post",
         "raidtrain.post_skipped_test_mode",
         "raidtrain.release",
+        "raidtrain.resize",
         "raidtrain.setup",
         "raidtrain.swap",
         "raidtrain.unassign",

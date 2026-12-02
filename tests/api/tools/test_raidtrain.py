@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -9,6 +10,7 @@ from black_bloc.cogs.content.raidtrain import create_train, get_train, slots_for
 from black_bloc.raidtrain import (
     CANCELLED,
     DONE,
+    LIVE,
     LOCKED,
     OPEN,
     SLOT_COUNT_MAX,
@@ -30,6 +32,7 @@ ROUTES = [
     ("POST", "/api/raidtrains"),
     ("POST", "/api/raidtrains/1/slots/1"),
     ("POST", "/api/raidtrains/1/swap"),
+    ("POST", "/api/raidtrains/1/size"),
     ("POST", "/api/raidtrains/1/status"),
 ]
 
@@ -45,6 +48,16 @@ class FakeCog:
         self.published: list[int] = []
         self.refreshed: list[int] = []
         self.cancelled: list[tuple[int, str]] = []
+        self.retimed: list[int] = []
+        self.locks: dict[int, asyncio.Lock] = {}
+        self.locked_while: list[bool] = []
+
+    def _lock(self, train_id):
+        return self.locks.setdefault(int(train_id), asyncio.Lock())
+
+    async def retime_scheduled_event(self, guild, train_id):
+        self.locked_while.append(self._lock(train_id).locked())
+        self.retimed.append(int(train_id))
 
     async def publish_lineup(self, guild, train_id):
         self.published.append(int(train_id))
@@ -649,3 +662,170 @@ async def test_a_website_event_is_logged_as_the_website(client, sign_in, web, wf
     kinds = [row["kind"] for row in await cur.fetchall()]
     assert kinds.count("web.raidtrain.event_made") == 1
     assert "raidtrain.event_made" not in kinds
+
+
+# The slot count, from the drawer: the same `resize_train` the card's button calls.
+
+
+async def test_the_row_says_whether_a_train_may_be_resized(client, sign_in, web):
+    open_id = await a_train(web.db)
+    done_id = await a_train(web.db)
+    await web.db.conn.execute("UPDATE raid_trains SET status = ? WHERE id = ?", (DONE, done_id))
+    await web.db.conn.commit()
+    sign_in(client)
+
+    assert client.get(f"/api/raidtrains/{open_id}").json()["resizable"] is True
+    assert client.get(f"/api/raidtrains/{done_id}").json()["resizable"] is False
+    rows = client.get("/api/raidtrains?scope=all").json()
+    assert {row["id"]: row["resizable"] for row in rows} == {open_id: True, done_id: False}
+
+
+async def test_the_size_route_grows_a_train_and_logs_one_website_row(
+    client, sign_in, web, wf, cogged
+):
+    train_id = await a_train(web.db)
+    sign_in(client)
+
+    response = client.post(f"/api/raidtrains/{train_id}/size", json={"slot_count": 5})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["slot_count"] == 5 and body["slots_total"] == 5
+    assert [row["position"] for row in body["slots"]] == [1, 2, 3, 4, 5]
+    assert body["slots"][3]["starts_at"] == body["slots"][2]["ends_at"]
+    assert "now has 5 slot(s); it had 3" in body["message"]
+    rows = await wf.web_rows_in(web.db)
+    assert [kind for kind, _ in rows] == ["web.raidtrain.resize"]
+    assert {key: rows[0][1][key] for key in ("train_id", "from", "to", "via")} == {
+        "train_id": train_id,
+        "from": 3,
+        "to": 5,
+        "via": "website",
+    }
+    assert cogged.refreshed == [train_id]
+    assert cogged.retimed == [train_id] and cogged.locked_while == [True]
+
+
+async def test_the_size_route_refuses_a_taken_tail_in_the_functions_own_words(
+    client, sign_in, web, guild, wf, cogged
+):
+    wf.member(guild, ALICE, name="ada")
+    await link(web.db, ALICE, "adastreams")
+    train_id = await a_train(web.db)
+    sign_in(client)
+    client.post(f"/api/raidtrains/{train_id}/slots/3", json={"member_id": str(ALICE)})
+
+    response = client.post(f"/api/raidtrains/{train_id}/size", json={"slot_count": 2})
+
+    assert response.status_code == 409
+    assert "#3" in response.json()["message"]
+    assert len(await slots_for(web.db, train_id)) == 3
+
+
+@pytest.mark.parametrize("given", ["abc", 0, 25, None])
+async def test_the_size_route_refuses_a_count_out_of_range_naming_it(
+    client, sign_in, web, cogged, given
+):
+    train_id = await a_train(web.db)
+    sign_in(client)
+
+    response = client.post(f"/api/raidtrains/{train_id}/size", json={"slot_count": given})
+
+    assert response.status_code == 400
+    assert f"{SLOT_COUNT_MIN} to {SLOT_COUNT_MAX} slots" in response.json()["message"]
+
+
+async def test_the_size_route_refuses_a_finished_train_saying_its_state(
+    client, sign_in, web, cogged
+):
+    train_id = await a_train(web.db)
+    await web.db.conn.execute("UPDATE raid_trains SET status = ? WHERE id = ?", (DONE, train_id))
+    await web.db.conn.commit()
+    sign_in(client)
+
+    response = client.post(f"/api/raidtrains/{train_id}/size", json={"slot_count": 5})
+
+    assert response.status_code == 409
+    assert "**done**" in response.json()["message"]
+
+
+async def test_the_size_route_on_a_train_that_is_not_there_says_so(client, sign_in, cogged):
+    sign_in(client)
+    response = client.post("/api/raidtrains/999/size", json={"slot_count": 4})
+    assert response.status_code == 404
+    assert "999" in response.json()["message"]
+
+
+# A running train (owner, 2026-12-01, "Live too"): the drawer resizes it and fills the hours
+# that have not finished; swap, lock and the event stay with trains that have not started.
+
+
+async def a_running_train(db, *, minutes_in=90, count=3):
+    train_id = await a_train(
+        db, starts=datetime.now(UTC) - timedelta(minutes=minutes_in), count=count
+    )
+    await db.conn.execute("UPDATE raid_trains SET status = ? WHERE id = ?", (LIVE, train_id))
+    await db.conn.commit()
+    return train_id
+
+
+async def test_a_running_trains_row_opens_assignment_and_the_resize_and_nothing_else(
+    client, sign_in, web
+):
+    running = await a_running_train(web.db)
+    waiting = await a_train(web.db)
+    sign_in(client)
+
+    row = client.get(f"/api/raidtrains/{running}").json()
+    assert (row["editable"], row["assignable"], row["resizable"]) == (False, True, True)
+    assert [slot["over"] for slot in row["slots"]] == [True, False, False]
+    ahead = client.get(f"/api/raidtrains/{waiting}").json()
+    assert (ahead["editable"], ahead["assignable"]) == (True, True)
+    assert not any(slot["over"] for slot in ahead["slots"])
+    listed = {one["id"]: one["assignable"] for one in client.get("/api/raidtrains").json()}
+    assert listed == {running: True, waiting: True}
+
+
+@pytest.mark.parametrize("status", [DONE, CANCELLED])
+async def test_a_settled_train_is_not_assignable(client, sign_in, web, status):
+    train_id = await a_train(web.db)
+    await web.db.conn.execute("UPDATE raid_trains SET status = ? WHERE id = ?", (status, train_id))
+    await web.db.conn.commit()
+    sign_in(client)
+    assert client.get(f"/api/raidtrains/{train_id}").json()["assignable"] is False
+
+
+async def test_the_slot_route_fills_a_running_trains_next_hour_and_refuses_a_finished_one(
+    client, sign_in, web, guild, wf, cogged
+):
+    wf.member(guild, ALICE, name="ada")
+    await link(web.db, ALICE, "adastreams")
+    train_id = await a_running_train(web.db)
+    sign_in(client)
+
+    filled = client.post(f"/api/raidtrains/{train_id}/slots/3", json={"member_id": str(ALICE)})
+    assert filled.status_code == 200 and filled.json()["slots"][2]["user_id"] == str(ALICE)
+
+    over = client.post(f"/api/raidtrains/{train_id}/slots/1", json={"member_id": str(ALICE)})
+    assert over.status_code == 409 and over.json()["error"] == "slot_over"
+    assert "is already over" in over.json()["message"]
+    assert (await slots_for(web.db, train_id))[0]["user_id"] is None
+
+
+async def test_the_size_route_grows_and_shrinks_a_running_train_and_refuses_a_begun_slot(
+    client, sign_in, web, cogged
+):
+    train_id = await a_running_train(web.db)
+    sign_in(client)
+
+    grown = client.post(f"/api/raidtrains/{train_id}/size", json={"slot_count": 4})
+    assert grown.status_code == 200 and grown.json()["slots_total"] == 4
+    assert grown.json()["slots"][3]["over"] is False
+
+    begun = client.post(f"/api/raidtrains/{train_id}/size", json={"slot_count": 1})
+    assert begun.status_code == 409 and begun.json()["error"] == "slot_started"
+    assert "#2" in begun.json()["message"]
+
+    shrunk = client.post(f"/api/raidtrains/{train_id}/size", json={"slot_count": 2})
+    assert shrunk.status_code == 200 and shrunk.json()["slots_total"] == 2
+    assert cogged.locked_while == [True, True]

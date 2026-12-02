@@ -6154,6 +6154,8 @@
         "organizer_id",
         "organizer_name",
         "editable",
+        "assignable",
+        "resizable",
         "event_id",
         "event_status"
       ]
@@ -6195,6 +6197,8 @@
         "slots",
         "lineup",
         "editable",
+        "assignable",
+        "resizable",
         "event_id",
         "event_status"
       ],
@@ -6208,7 +6212,8 @@
           "user_name",
           "twitch_login",
           "checked_in_at",
-          "state"
+          "state",
+          "over"
         ]
       }
     },
@@ -6283,6 +6288,34 @@
       "rows": {
         "slots": [
           "position",
+          "user_id",
+          "state"
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/raidtrains/{raid_train_id}/size",
+      "body": {
+        "slot_count": 5
+      },
+      "read_by": [
+        "21 page-raidtrain.js how many slots"
+      ],
+      "shape": "object",
+      "keys": [
+        "id",
+        "slot_count",
+        "slots_total",
+        "resizable",
+        "slots",
+        "message"
+      ],
+      "rows": {
+        "slots": [
+          "position",
+          "starts_at",
+          "ends_at",
           "user_id",
           "state"
         ]
@@ -14280,6 +14313,7 @@
     "web.raidtrain.assign",
     "web.raidtrain.unassign",
     "web.raidtrain.swap",
+    "web.raidtrain.resize",
     "web.raidtrain.lock",
     "web.raidtrain.unlock",
     "web.raidtrain.cancel",

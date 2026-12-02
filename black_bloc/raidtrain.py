@@ -20,6 +20,12 @@ from .events import (
 from .golive import parse_ts, ping_prefix
 from .panels import SELECT_OPTION_LIMIT, option_label
 from .panels import panel_minutes as library_panel_minutes
+from .settings_store import (
+    RAIDTRAIN_RESIZE_BUTTON_KEY,
+    RAIDTRAIN_RESIZE_BUTTON_LIMIT,
+    RAIDTRAIN_RESIZE_DEFAULTS,
+    RAIDTRAIN_WORD_DEFAULTS,
+)
 from .timezones import START_EXAMPLE, parse_start, unix
 from .when_picker import WhenDraft, resolve, said_when
 
@@ -42,6 +48,10 @@ DONE = "done"
 CANCELLED = "cancelled"
 STATUSES = (OPEN, LOCKED, LIVE, DONE, CANCELLED)
 OPEN_STATUSES = (OPEN, LOCKED, LIVE)
+RESIZE_STATUSES = (OPEN, LOCKED, LIVE)
+LINEUP_STATUSES = (OPEN, LOCKED)
+ASSIGN_STATUSES = (OPEN, LOCKED, LIVE)
+CLOCK_STATUSES = (LIVE, DONE)
 
 TRANSITIONS: dict[str, tuple[str, ...]] = {
     OPEN: (LOCKED, LIVE, CANCELLED),
@@ -130,6 +140,7 @@ PUT_THEM_IN = "put_them_in"
 SWAP_THEM = "swap_them"
 SAVE = "save"
 MAKE_EVENT = "make_event"
+RESIZE = "resize"
 
 GIVE_BACK_LABEL = "Give back slot #{position}"
 
@@ -195,6 +206,7 @@ GIVE_BACK_MOVE = RaidMove(GIVE_BACK, GIVE_BACK_LABEL, row=2)
 GIVE_BACK_MANY_MOVE = RaidMove(GIVE_BACK_MANY, "Give an hour back…", row=2)
 PUT_IN_MOVE = RaidMove(PUT_IN, "Put somebody in…", row=2)
 SWAP_MOVE = RaidMove(SWAP, "Change two slots round…", row=2)
+RESIZE_MOVE = RaidMove(RESIZE, RAIDTRAIN_RESIZE_DEFAULTS[RAIDTRAIN_RESIZE_BUTTON_KEY], row=2)
 LOCK_MOVE = RaidMove(MOVE_TRAIN, "Lock the lineup", row=2)
 UNLOCK_MOVE = RaidMove(MOVE_TRAIN, "Open it for sign-ups", row=2)
 MAKE_EVENT_MOVE = RaidMove(MAKE_EVENT, "Make an event", "primary", 3)
@@ -208,6 +220,7 @@ CARD_MOVES: tuple[RaidMove, ...] = (
     GIVE_BACK_MANY_MOVE,
     PUT_IN_MOVE,
     SWAP_MOVE,
+    RESIZE_MOVE,
     LOCK_MOVE,
     UNLOCK_MOVE,
     MAKE_EVENT_MOVE,
@@ -572,9 +585,28 @@ def card_selects(
     found = []
     if str(status) == OPEN and claimable:
         found.append(CLAIM_SELECT)
-    if organizer and has_taken and str(status) in (OPEN, LOCKED):
+    if organizer and has_taken and str(status) in ASSIGN_STATUSES:
         found.append(TAKE_OFF_SELECT)
     return tuple(found)
+
+
+def slot_started(status: Any, slot: Any, now: datetime) -> bool:
+    """Only once the clock runs the train; an open or locked one is all ahead by definition."""
+    if str(status) not in CLOCK_STATUSES:
+        return False
+    start = parse_ts(_value(slot, "starts_at"))
+    return start is not None and start <= now
+
+
+def slot_over(status: Any, slot: Any, now: datetime) -> bool:
+    if str(status) not in CLOCK_STATUSES:
+        return False
+    finish = parse_ts(_value(slot, "ends_at"))
+    return finish is not None and finish <= now
+
+
+def still_ahead(status: Any, slots: Any, now: datetime) -> list[Any]:
+    return [slot for slot in slots or () if not slot_over(status, slot, now)]
 
 
 def card_buttons(
@@ -585,6 +617,9 @@ def card_buttons(
     slot_count: int = 0,
     staff: bool = False,
     has_event: bool = False,
+    resizer: bool = False,
+    resize_label: str = RESIZE_MOVE.label,
+    fillable: bool = True,
 ) -> tuple[RaidMove, ...]:
     """§C's card table as data — one spelling of each move, and never two doors onto one."""
     mine = sorted(int(one) for one in held or ())
@@ -594,10 +629,13 @@ def card_buttons(
         found.append(GIVE_BACK_MOVE._replace(label=GIVE_BACK_LABEL.format(position=mine[0])))
     elif said == OPEN and len(mine) > 1:
         found.append(GIVE_BACK_MANY_MOVE)
-    if organizer and said in (OPEN, LOCKED):
+    if organizer and said in ASSIGN_STATUSES and fillable:
         found.append(PUT_IN_MOVE)
-        if int(slot_count) >= 2:
-            found.append(SWAP_MOVE)
+    if organizer and said in LINEUP_STATUSES and int(slot_count) >= 2:
+        found.append(SWAP_MOVE)
+    if resizer and may_resize_now(said):
+        found.append(RESIZE_MOVE._replace(label=resize_label or RESIZE_MOVE.label))
+    if organizer and said in LINEUP_STATUSES:
         if may_move(said, LOCKED):
             found.append(LOCK_MOVE)
         elif may_move(said, OPEN):
@@ -612,6 +650,100 @@ def card_buttons(
 def may_event(status: Any, *, staff: bool, has_event: bool) -> bool:
     """Staff, no event on it yet, and a train still open enough to be worth announcing."""
     return bool(staff) and not has_event and str(status) in (OPEN, LOCKED)
+
+
+def may_resize_now(status: Any) -> bool:
+    return str(status) in RESIZE_STATUSES
+
+
+def may_resize_as(*, staff: bool, member_id: Any, organizer_id: Any) -> bool:
+    """Staff, or the member who started THIS train — not every holder of the organizer role."""
+    if staff:
+        return True
+    if member_id is None or organizer_id is None:
+        return False
+    return int(member_id) == int(organizer_id)
+
+
+def statuses_word(statuses: Any) -> str:
+    said = [f"**{one}**" for one in statuses or ()]
+    if len(said) <= 1:
+        return "".join(said) or "nothing"
+    return ", ".join(said[:-1]) + f" or {said[-1]}"
+
+
+def read_count(given: Any) -> int | None:
+    try:
+        count = int(str(given).strip())
+    except (TypeError, ValueError):
+        return None
+    return count if SLOT_COUNT_MIN <= count <= SLOT_COUNT_MAX else None
+
+
+class ResizePlan(NamedTuple):
+    before: int
+    after: int
+    added: tuple[tuple[int, datetime, datetime], ...] = ()
+    removed: tuple[int, ...] = ()
+    taken: tuple[int, ...] = ()
+    started: tuple[int, ...] = ()
+
+
+def resize_plan(
+    train: Any, slots: Any, wanted: int, now: datetime | None = None
+) -> ResizePlan | None:
+    """Grow at the tail from the last slot's own end; shrink from the tail only."""
+    rows = sorted(slots or (), key=lambda one: int(_value(one, "position") or 0))
+    before = len(rows)
+    if wanted > before:
+        start = ends_at(train, rows)
+        if start is None:
+            return None
+        length = timedelta(minutes=int(_value(train, "slot_minutes") or 0))
+        last = max((int(_value(one, "position") or 0) for one in rows), default=0)
+        added = tuple(
+            (last + index + 1, start + length * index, start + length * (index + 1))
+            for index in range(wanted - before)
+        )
+        return ResizePlan(before, wanted, added=added)
+    gone = rows[wanted:]
+    status = _value(train, "status")
+    return ResizePlan(
+        before,
+        wanted,
+        removed=tuple(int(_value(one, "position") or 0) for one in gone),
+        taken=tuple(
+            int(_value(one, "position") or 0)
+            for one in gone
+            if _value(one, "user_id") is not None
+        ),
+        started=tuple(
+            int(_value(one, "position") or 0)
+            for one in gone
+            if now is not None and slot_started(status, one, now)
+        ),
+    )
+
+
+def positions_list(positions: Any) -> str:
+    return ", ".join(f"#{int(one)}" for one in sorted(positions or ()))
+
+
+def resize_word(
+    store: Any, guild_id: int, key: str, limit: int | None = None, **fields: Any
+) -> str:
+    """Checklist 17: staff words that will not fill fall back to the shipped ones."""
+    shipped = RAIDTRAIN_WORD_DEFAULTS[key]
+    try:
+        text = (str(store.get(guild_id, key) or "").strip() or shipped).format_map(fields)
+    except Exception as exc:
+        log.warning("raidtrain: %s would not fill (%s); the shipped wording was used", key, exc)
+        text = shipped.format_map(fields)
+    return text[:limit] if limit else text
+
+
+def resize_label(store: Any, guild_id: int) -> str:
+    return resize_word(store, guild_id, RAIDTRAIN_RESIZE_BUTTON_KEY, RAIDTRAIN_RESIZE_BUTTON_LIMIT)
 
 
 def event_default(store: Any, guild_id: int) -> bool:
@@ -795,6 +927,24 @@ __all__ = [
     "MAKE_EVENT",
     "MAKE_EVENT_MOVE",
     "NO_EVENT_YET",
+    "RESIZE",
+    "RESIZE_MOVE",
+    "RESIZE_STATUSES",
+    "ASSIGN_STATUSES",
+    "CLOCK_STATUSES",
+    "LINEUP_STATUSES",
+    "slot_over",
+    "slot_started",
+    "still_ahead",
+    "ResizePlan",
+    "may_resize_as",
+    "may_resize_now",
+    "positions_list",
+    "read_count",
+    "resize_label",
+    "resize_plan",
+    "resize_word",
+    "statuses_word",
     "event_default",
     "event_toggle_label",
     "linked_event_line",

@@ -1388,3 +1388,10 @@ def test_a_bracket_picture_that_fails_is_loud_and_its_return_is_routine():
     assert is_important("brackets.picture_failed") is True
     assert is_important("brackets.picture_back") is False
     assert feature_of("brackets.picture_failed") == feature_of("brackets.picture_back")
+
+
+def test_a_raid_train_resize_is_routine_and_its_calendar_failure_is_important():
+    assert "raidtrain.resize" in ROUTINE
+    assert is_important("raidtrain.resize_scheduled_failed")
+    assert is_shadow("raidtrain.would_resize_scheduled")
+    assert kind_via("raidtrain.resize", VIA_WEBSITE) == "web.raidtrain.resize"
