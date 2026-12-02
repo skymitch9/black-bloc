@@ -123,6 +123,8 @@ dumps, indexed by [`archive/README.md`](archive/README.md).
 
 **2026-10-10 09:1x:** the rehearsal channel `#welcome-test` (`1550284332365783091`) is now **#post-test**; `frontdoor_`, `posts_`, `points_` and `sticky_shadow_channel_id` point there (the last two set this morning), `shadow_channel_id` stays `#blackbloc-logs`; the pinned leaderboard rehearsal copy lives in #post-test. No deploy.
 
+**2026-12-01 18:15:** v281 live - **a running raid train can be resized too** (owner: *"Live too"*): organizers fill or empty its hours that have not ended, a started hour cannot be removed; keys **1698**. NOT verified in Discord or a browser. [`TODO.md`](TODO.md) Session 2026-12-01.
+
 **2026-12-01 17:01:** v280 live - **a raid train's slot count can be changed after it is made** while it is open or locked: *Change the slot count…* on the `/raidtrain` card for staff or the train's starter, a staff editor on `raidtrain.html`; keys **1696**, no schema change. NOT verified in Discord or a browser; a running train follows (owner: *"Live too"*). [`TODO.md`](TODO.md) Session 2026-12-01.
 
 **2026-11-29 11:10:** v279 live - **the role audit, part 2**: the audit's Member and Staff keys seeded at boot (measured live), `/roleaudit rules:True`, the over-25 site nudge, the Members page *Role audit* view (`members.html#audit`), schema 112. NOT verified in Discord; owner sign-off open.
