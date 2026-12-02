@@ -54,11 +54,20 @@ if ($DockerHost) {
     foreach ($var in Get-ChildItem env: | Where-Object { $_.Name -like "BB_*" -and $_.Name -ne "BB_CI_DOCKER_HOST" }) {
         $envArgs += " -e $($var.Name.ToUpper())"
     }
+    $gate = "black-bloc-ci-gate"
     $inner = "tar -xf - -C /work && exec python scripts/ci_local.py $Only"
-    $line = "git archive $sha | docker run --rm --init -i --cpuset-cpus $first-$last --cpu-shares 128 --tmpfs /work:exec,size=1g --tmpfs /tmp:exec,size=4g -e PYTHONPYCACHEPREFIX=/tmp/pycache -e CI=true$envArgs -w /work $image bash -c `"$inner`""
+    $line = "git archive $sha | docker run --rm --init -i --name $gate --cpuset-cpus $first-$last --cpu-shares 128 --tmpfs /work:exec,size=1g --tmpfs /tmp:exec,size=4g -e PYTHONPYCACHEPREFIX=/tmp/pycache -e CI=true$envArgs -w /work $image bash -c `"$inner`""
+    $waited = 0
+    while ("$(docker ps -q --filter "name=^$gate$")".Trim() -or "$(docker ps -q --filter "ancestor=$image")".Trim()) {
+        if ($waited -eq 0) { Write-Host "== Another gate is running on $DockerHost. One at a time: waiting for it (up to 20 minutes)." }
+        if ($waited -ge 1200) { Write-Host "CI MIRROR NOT RUN: another gate is still running on $DockerHost after 20 minutes. Push again when it has ended."; exit 3 }
+        Start-Sleep -Seconds 15
+        $waited += 15
+    }
     $t0 = Get-Date
     & "$env:SystemRoot\System32\cmd.exe" /d /c $line
     $code = $LASTEXITCODE
+    if ($code -eq 125) { Write-Host "CI MIRROR NOT RUN: another gate took the lock on $DockerHost first (container name $gate is in use). Push again when it has ended."; exit 3 }
     Write-Host ("== Wall time {0:N0}s (container start to exit, on $DockerHost)" -f ((Get-Date) - $t0).TotalSeconds)
     exit $code
 }
