@@ -280,6 +280,11 @@ function resizeCard(train, say) {
   ]);
 }
 
+function settledLine(train, say) {
+  if (train.editable) return swapCard(train, say);
+  return train.assignable ? null : sayNothing(SETTLED);
+}
+
 function trainDrawer(train, say, message) {
   if (message) say.say(message, 'ok');
   const grid = table([
@@ -289,7 +294,7 @@ function trainDrawer(train, say, message) {
     { label: 'Twitch', cell: (row) => row.login },
     { label: '', cell: (row) => row.checked },
     { label: '', cell: (row) => row.tools },
-  ], (train.slots || []).map((slot) => slotRow(train, slot, say, train.editable)), {
+  ], (train.slots || []).map((slot) => slotRow(train, slot, say, train.assignable && !slot.over)), {
     empty: NO_SLOTS,
   });
   return [
@@ -303,7 +308,7 @@ function trainDrawer(train, say, message) {
     eventCard(train, say),
     grid,
     train.resizable ? resizeCard(train, say) : null,
-    train.editable ? swapCard(train, say) : sayNothing(SETTLED),
+    settledLine(train, say),
   ];
 }
 

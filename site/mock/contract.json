@@ -6154,6 +6154,7 @@
         "organizer_id",
         "organizer_name",
         "editable",
+        "assignable",
         "resizable",
         "event_id",
         "event_status"
@@ -6196,6 +6197,7 @@
         "slots",
         "lineup",
         "editable",
+        "assignable",
         "resizable",
         "event_id",
         "event_status"
@@ -6210,7 +6212,8 @@
           "user_name",
           "twitch_login",
           "checked_in_at",
-          "state"
+          "state",
+          "over"
         ]
       }
     },
