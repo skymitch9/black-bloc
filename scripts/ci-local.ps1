@@ -3,15 +3,24 @@
     [switch]$Rebuild,
     [string]$FakeNow = "",
     [string]$Ref = "",
-    [int]$Cpus = 0
+    [int]$Cpus = 0,
+    [string]$DockerHost = $env:BB_CI_DOCKER_HOST
 )
 $ErrorActionPreference = "Continue"
 $repo = Split-Path $PSScriptRoot -Parent
 Set-Location $repo
 
+if (-not $DockerHost) { $DockerHost = "$(git config --get bb.ciDockerHost)".Trim() }
+if ($DockerHost) {
+    $env:DOCKER_HOST = $DockerHost
+    $env:PATH = "$env:SystemRoot\System32\OpenSSH;$env:PATH"
+    Write-Host "== Docker host: $DockerHost (nothing runs in a Docker VM on this machine)"
+}
+
 docker info --format "{{.OSType}}" 2>$null | Out-Null
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "CI MIRROR NOT RUN: Docker is not answering. Start Docker Desktop and run again."
+    if ($DockerHost) { Write-Host "CI MIRROR NOT RUN: Docker at $DockerHost is not answering (is that machine up, and does ssh reach it?)." }
+    else { Write-Host "CI MIRROR NOT RUN: Docker is not answering. Start Docker Desktop and run again, or set git config bb.ciDockerHost." }
     exit 3
 }
 
@@ -26,6 +35,27 @@ if ($Rebuild -or $LASTEXITCODE -ne 0) {
     docker build -f Dockerfile.ci -t $image .
     if ($LASTEXITCODE -ne 0) { Write-Host "CI MIRROR NOT RUN: the image did not build (output above)."; exit 3 }
     Write-Host ("== Built $image in {0:N0}s" -f ((Get-Date) - $t0).TotalSeconds)
+}
+
+if ($DockerHost) {
+    if (-not $Ref) { $Ref = "HEAD"; Write-Host "== Remote host: mirroring HEAD (uncommitted changes are not sent)" }
+    $sha = (git rev-parse --verify "$Ref^{commit}").Trim()
+    if ($LASTEXITCODE -ne 0) { Write-Host "CI MIRROR NOT RUN: $Ref is not a commit."; exit 3 }
+    Write-Host "== Mirroring commit $($sha.Substring(0, 12)) (streamed to $DockerHost, no bind mount)"
+    $share = 8
+    if ($Cpus -gt 0) { $share = $Cpus }
+    $envArgs = ""
+    if ($FakeNow) { $env:BB_FAKE_NOW = $FakeNow }
+    foreach ($var in Get-ChildItem env: | Where-Object { $_.Name -like "BB_*" -and $_.Name -ne "BB_CI_DOCKER_HOST" }) {
+        $envArgs += " -e $($var.Name.ToUpper())"
+    }
+    $inner = "tar -xf - -C /work && exec python scripts/ci_local.py $Only"
+    $line = "git archive $sha | docker run --rm --init -i --cpus $share --cpu-shares 128 --tmpfs /work:exec,size=1g --tmpfs /tmp:exec,size=4g -e PYTHONPYCACHEPREFIX=/tmp/pycache -e CI=true$envArgs -w /work $image bash -c `"$inner`""
+    $t0 = Get-Date
+    & "$env:SystemRoot\System32\cmd.exe" /d /c $line
+    $code = $LASTEXITCODE
+    Write-Host ("== Wall time {0:N0}s (container start to exit, on $DockerHost)" -f ((Get-Date) - $t0).TotalSeconds)
+    exit $code
 }
 
 $source = $repo

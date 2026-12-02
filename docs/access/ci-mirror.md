@@ -9,6 +9,8 @@
 > (only the site steps), a real `BB_FAKE_NOW` (the switch did not exist yet; only that the variable reaches the
 > container), the hook on the MAIN checkout (only in a scratch clone), and any comparison against a red GitHub run.
 
+> ⚠️ **"CI MIRROR NOT RUN: Docker is not answering" on the owner's main PC - since 2026-12-01 that is on purpose.** The owner had Docker Desktop stopped there (16:23, moving everything off that PC) and it must NOT be started again for the gate. The gate runs on another machine instead: `git config bb.ciDockerHost ssh://compute1` (set in this clone 2026-12-01 17:0x; or `-DockerHost` / `BB_CI_DOCKER_HOST`). With a host set, `scripts/ci-local.ps1` sets `DOCKER_HOST` for its own process only, puts Windows OpenSSH first on `PATH` (Git's own `ssh` cannot load the key), streams the commit with `git archive | docker run -i` (no folder of the PC is mounted; only the image build sends a build context), and runs with `--cpus 8 --cpu-shares 128` so it yields to that machine's real work. It mirrors a COMMIT (`-Ref`, default `HEAD`), never uncommitted changes. **Measured 2026-12-01 17:02: GREEN, 18 steps, 559 s** (564 s wall, the first run, image built there; the same commit took 187 s on the PC's own Docker an hour earlier). NOT verified: a refused push through the hook on the remote host, a run while that machine is under heavy load, and what happens when it is powered off (expected: the *not answering* line above and a refused push - then wait for it or use `BB_SKIP_CI_MIRROR=1` knowingly).
+
 ## What it mirrors
 
 | GitHub (`ci.yml`) | The mirror |
