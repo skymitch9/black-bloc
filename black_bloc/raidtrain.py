@@ -24,6 +24,7 @@ from .settings_store import (
     RAIDTRAIN_RESIZE_BUTTON_KEY,
     RAIDTRAIN_RESIZE_BUTTON_LIMIT,
     RAIDTRAIN_RESIZE_DEFAULTS,
+    RAIDTRAIN_WORD_DEFAULTS,
 )
 from .timezones import START_EXAMPLE, parse_start, unix
 from .when_picker import WhenDraft, resolve, said_when
@@ -47,7 +48,10 @@ DONE = "done"
 CANCELLED = "cancelled"
 STATUSES = (OPEN, LOCKED, LIVE, DONE, CANCELLED)
 OPEN_STATUSES = (OPEN, LOCKED, LIVE)
-RESIZE_STATUSES = (OPEN, LOCKED)
+RESIZE_STATUSES = (OPEN, LOCKED, LIVE)
+LINEUP_STATUSES = (OPEN, LOCKED)
+ASSIGN_STATUSES = (OPEN, LOCKED, LIVE)
+CLOCK_STATUSES = (LIVE, DONE)
 
 TRANSITIONS: dict[str, tuple[str, ...]] = {
     OPEN: (LOCKED, LIVE, CANCELLED),
@@ -581,9 +585,28 @@ def card_selects(
     found = []
     if str(status) == OPEN and claimable:
         found.append(CLAIM_SELECT)
-    if organizer and has_taken and str(status) in (OPEN, LOCKED):
+    if organizer and has_taken and str(status) in ASSIGN_STATUSES:
         found.append(TAKE_OFF_SELECT)
     return tuple(found)
+
+
+def slot_started(status: Any, slot: Any, now: datetime) -> bool:
+    """Only once the clock runs the train; an open or locked one is all ahead by definition."""
+    if str(status) not in CLOCK_STATUSES:
+        return False
+    start = parse_ts(_value(slot, "starts_at"))
+    return start is not None and start <= now
+
+
+def slot_over(status: Any, slot: Any, now: datetime) -> bool:
+    if str(status) not in CLOCK_STATUSES:
+        return False
+    finish = parse_ts(_value(slot, "ends_at"))
+    return finish is not None and finish <= now
+
+
+def still_ahead(status: Any, slots: Any, now: datetime) -> list[Any]:
+    return [slot for slot in slots or () if not slot_over(status, slot, now)]
 
 
 def card_buttons(
@@ -596,6 +619,7 @@ def card_buttons(
     has_event: bool = False,
     resizer: bool = False,
     resize_label: str = RESIZE_MOVE.label,
+    fillable: bool = True,
 ) -> tuple[RaidMove, ...]:
     """§C's card table as data — one spelling of each move, and never two doors onto one."""
     mine = sorted(int(one) for one in held or ())
@@ -605,13 +629,13 @@ def card_buttons(
         found.append(GIVE_BACK_MOVE._replace(label=GIVE_BACK_LABEL.format(position=mine[0])))
     elif said == OPEN and len(mine) > 1:
         found.append(GIVE_BACK_MANY_MOVE)
-    if organizer and said in (OPEN, LOCKED):
+    if organizer and said in ASSIGN_STATUSES and fillable:
         found.append(PUT_IN_MOVE)
-        if int(slot_count) >= 2:
-            found.append(SWAP_MOVE)
+    if organizer and said in LINEUP_STATUSES and int(slot_count) >= 2:
+        found.append(SWAP_MOVE)
     if resizer and may_resize_now(said):
         found.append(RESIZE_MOVE._replace(label=resize_label or RESIZE_MOVE.label))
-    if organizer and said in (OPEN, LOCKED):
+    if organizer and said in LINEUP_STATUSES:
         if may_move(said, LOCKED):
             found.append(LOCK_MOVE)
         elif may_move(said, OPEN):
@@ -662,9 +686,12 @@ class ResizePlan(NamedTuple):
     added: tuple[tuple[int, datetime, datetime], ...] = ()
     removed: tuple[int, ...] = ()
     taken: tuple[int, ...] = ()
+    started: tuple[int, ...] = ()
 
 
-def resize_plan(train: Any, slots: Any, wanted: int) -> ResizePlan | None:
+def resize_plan(
+    train: Any, slots: Any, wanted: int, now: datetime | None = None
+) -> ResizePlan | None:
     """Grow at the tail from the last slot's own end; shrink from the tail only."""
     rows = sorted(slots or (), key=lambda one: int(_value(one, "position") or 0))
     before = len(rows)
@@ -680,6 +707,7 @@ def resize_plan(train: Any, slots: Any, wanted: int) -> ResizePlan | None:
         )
         return ResizePlan(before, wanted, added=added)
     gone = rows[wanted:]
+    status = _value(train, "status")
     return ResizePlan(
         before,
         wanted,
@@ -688,6 +716,11 @@ def resize_plan(train: Any, slots: Any, wanted: int) -> ResizePlan | None:
             int(_value(one, "position") or 0)
             for one in gone
             if _value(one, "user_id") is not None
+        ),
+        started=tuple(
+            int(_value(one, "position") or 0)
+            for one in gone
+            if now is not None and slot_started(status, one, now)
         ),
     )
 
@@ -700,7 +733,7 @@ def resize_word(
     store: Any, guild_id: int, key: str, limit: int | None = None, **fields: Any
 ) -> str:
     """Checklist 17: staff words that will not fill fall back to the shipped ones."""
-    shipped = RAIDTRAIN_RESIZE_DEFAULTS[key]
+    shipped = RAIDTRAIN_WORD_DEFAULTS[key]
     try:
         text = (str(store.get(guild_id, key) or "").strip() or shipped).format_map(fields)
     except Exception as exc:
@@ -897,6 +930,12 @@ __all__ = [
     "RESIZE",
     "RESIZE_MOVE",
     "RESIZE_STATUSES",
+    "ASSIGN_STATUSES",
+    "CLOCK_STATUSES",
+    "LINEUP_STATUSES",
+    "slot_over",
+    "slot_started",
+    "still_ahead",
     "ResizePlan",
     "may_resize_as",
     "may_resize_now",

@@ -2340,7 +2340,7 @@ def test_the_banter_hint_and_the_notes_header_are_two_chat_text_keys_with_shippe
         with pytest.raises(settings_store.SettingError):
             settings_store.TEXT_CHECKS[key]("x" * 601)
     assert list(settings_store.KEY_TYPES).count(BANTER_STYLE_KEY) == 1
-    assert len(settings_store.KEY_TYPES) == 1696
+    assert len(settings_store.KEY_TYPES) == 1698
 
 
 async def test_marathon_feed_notice_when_is_a_marathon_enum_defaulting_to_published(store):
@@ -3174,8 +3174,10 @@ async def test_every_word_of_the_raid_train_resize_is_a_text_key_with_its_own_ch
         "raidtrain_resize_unreadable",
         "raidtrain_resize_not_allowed",
         "raidtrain_resize_event_kept",
+        "raidtrain_resize_started",
     }
-    for key, (default, fields, said) in words.items():
+    assert set(settings_store.RAIDTRAIN_SLOT_WORDS) == {"raidtrain_slot_over"}
+    for key, (default, fields, said) in settings_store.RAIDTRAIN_WORDS.items():
         assert KEY_TYPES[key] == "text" and KEY_HELP[key] == said
         assert namespace_of(key) == "raidtrain"
         assert store.get(7, key) == default
@@ -3191,3 +3193,12 @@ async def test_every_word_of_the_raid_train_resize_is_a_text_key_with_its_own_ch
     with pytest.raises(settings_store.SettingError):
         settings_store.TEXT_CHECKS["raidtrain_resize_button"]("x" * 81)
     assert settings_store.TEXT_CHECKS["raidtrain_resize_done"]("x" * 300) == "x" * 300
+
+
+async def test_a_running_train_has_its_own_two_refusals_with_the_words_staff_can_change(store):
+    started = store.get(7, "raidtrain_resize_started")
+    assert started.format(positions="#3", title="T", count=4).startswith("Slot(s) #3 on **T**")
+    over = store.get(7, "raidtrain_slot_over").format(position=2, title="T")
+    assert over.startswith("Slot **#2** on **T** is already over")
+    await store.set(7, "raidtrain_slot_over", "#{position} of {title} is done.")
+    assert store.get(7, "raidtrain_slot_over") == "#{position} of {title} is done."

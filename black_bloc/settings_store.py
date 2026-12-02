@@ -12860,6 +12860,8 @@ RAIDTRAIN_RESIZE_RACED_KEY = "raidtrain_resize_raced"
 RAIDTRAIN_RESIZE_UNREADABLE_KEY = "raidtrain_resize_unreadable"
 RAIDTRAIN_RESIZE_NOT_ALLOWED_KEY = "raidtrain_resize_not_allowed"
 RAIDTRAIN_RESIZE_EVENT_KEPT_KEY = "raidtrain_resize_event_kept"
+RAIDTRAIN_RESIZE_STARTED_KEY = "raidtrain_resize_started"
+RAIDTRAIN_SLOT_OVER_KEY = "raidtrain_slot_over"
 RAIDTRAIN_RESIZE_SHORT = 45
 RAIDTRAIN_RESIZE_BUTTON_LIMIT = 80
 RAIDTRAIN_RESIZE_TOO_LONG = (
@@ -12908,12 +12910,12 @@ RAIDTRAIN_RESIZE_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
         "**{title}** is **{status}**, so its slot count cannot change. Only a train that is "
         "{allowed} can.",
         ("title", "status", "allowed"),
-        "the refusal while a train has started, finished or been called off. It takes {title} "
-        "{status} {allowed}",
+        "the refusal once a train has finished or been called off. It takes {title} {status} "
+        "{allowed}",
     ),
     RAIDTRAIN_RESIZE_TAKEN_KEY: (
         "Slot(s) {positions} on **{title}** are taken, so it still has {count} slot(s) and "
-        "nothing changed. Take them off or swap them into an earlier slot first.",
+        "nothing changed. Take them off or move them to an earlier slot first.",
         ("positions", "title", "count"),
         "the refusal of a shorter train while a slot that would go is taken. It takes "
         "{positions} {title} {count}",
@@ -12942,7 +12944,25 @@ RAIDTRAIN_RESIZE_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
         "the line added when the train carries an event, which is not re-timed. It takes "
         "{event_id}",
     ),
+    RAIDTRAIN_RESIZE_STARTED_KEY: (
+        "Slot(s) {positions} on **{title}** have already started, so it still has {count} "
+        "slot(s) and nothing changed. A running train only loses open slots that are still "
+        "ahead.",
+        ("positions", "title", "count"),
+        "the refusal of a shorter running train while a slot that would go has already begun. "
+        "It takes {positions} {title} {count}",
+    ),
 }
+RAIDTRAIN_SLOT_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
+    RAIDTRAIN_SLOT_OVER_KEY: (
+        "Slot **#{position}** on **{title}** is already over, so nothing was changed. Only an "
+        "hour that has not finished can be filled or emptied.",
+        ("position", "title"),
+        "the refusal of putting somebody into, or taking somebody off, an hour of a running "
+        "train that has finished. It takes {position} {title}",
+    ),
+}
+RAIDTRAIN_WORDS = RAIDTRAIN_RESIZE_WORDS | RAIDTRAIN_SLOT_WORDS
 RAIDTRAIN_RESIZE_LIMITS: dict[str, int] = {
     RAIDTRAIN_RESIZE_BUTTON_KEY: RAIDTRAIN_RESIZE_BUTTON_LIMIT,
     RAIDTRAIN_RESIZE_TITLE_KEY: RAIDTRAIN_RESIZE_SHORT,
@@ -12950,6 +12970,9 @@ RAIDTRAIN_RESIZE_LIMITS: dict[str, int] = {
 }
 RAIDTRAIN_RESIZE_DEFAULTS: dict[str, str] = {
     key: default for key, (default, _, _) in RAIDTRAIN_RESIZE_WORDS.items()
+}
+RAIDTRAIN_WORD_DEFAULTS: dict[str, str] = {
+    key: default for key, (default, _, _) in RAIDTRAIN_WORDS.items()
 }
 
 
@@ -12963,12 +12986,12 @@ def checked_within(fields: tuple[str, ...], limit: int | None) -> Any:
     return check
 
 
-KEY_TYPES.update({key: "text" for key in RAIDTRAIN_RESIZE_WORDS})
-KEY_HELP.update({key: said for key, (_, _, said) in RAIDTRAIN_RESIZE_WORDS.items()})
+KEY_TYPES.update({key: "text" for key in RAIDTRAIN_WORDS})
+KEY_HELP.update({key: said for key, (_, _, said) in RAIDTRAIN_WORDS.items()})
 TEXT_CHECKS.update(
     {
         key: checked_within(fields, RAIDTRAIN_RESIZE_LIMITS.get(key))
-        for key, (_, fields, _) in RAIDTRAIN_RESIZE_WORDS.items()
+        for key, (_, fields, _) in RAIDTRAIN_WORDS.items()
     }
 )
 
@@ -13881,8 +13904,8 @@ class SettingsStore:
         if key in ROLE_AUDIT_DEFAULTS:
             value = ROLE_AUDIT_DEFAULTS[key]
             return list(value) if isinstance(value, list) else value
-        if key in RAIDTRAIN_RESIZE_DEFAULTS:
-            return RAIDTRAIN_RESIZE_DEFAULTS[key]
+        if key in RAIDTRAIN_WORD_DEFAULTS:
+            return RAIDTRAIN_WORD_DEFAULTS[key]
         if key.endswith("_log_level"):
             return LEVEL_DEFAULT
         if KEY_TYPES.get(key) in ("channels", "roles"):

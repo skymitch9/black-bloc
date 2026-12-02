@@ -106,11 +106,13 @@ from ...settings_store import (
     RAIDTRAIN_RESIZE_RANGE_KEY,
     RAIDTRAIN_RESIZE_SAME_KEY,
     RAIDTRAIN_RESIZE_SHORT,
+    RAIDTRAIN_RESIZE_STARTED_KEY,
     RAIDTRAIN_RESIZE_TAKEN_KEY,
     RAIDTRAIN_RESIZE_TITLE_KEY,
     RAIDTRAIN_RESIZE_UNREADABLE_KEY,
     RAIDTRAIN_SCHEDULED_NAME_KEY,
     RAIDTRAIN_SCHEDULED_NAME_TEMPLATE,
+    RAIDTRAIN_SLOT_OVER_KEY,
     SettingError,
     coerce_value,
 )
@@ -134,6 +136,8 @@ BAD_MOVE_CODE = "bad_move"
 EVENT_EXISTS_CODE = "event_exists"
 BAD_SIZE_CODE = "bad_size"
 NOT_FOUND_CODE = "not_found"
+SLOT_STARTED_CODE = "slot_started"
+SLOT_OVER_CODE = "slot_over"
 
 NOT_AN_ORGANIZER = (
     "Building a raid train's lineup is for {who}, so nothing was changed. Ask one of them to "
@@ -359,13 +363,20 @@ async def grow_train(db: Any, train_id: int, added: Any, count: int) -> None:
     await db.conn.commit()
 
 
-async def drop_tail(db: Any, train_id: int, first: int, expected: int, count: int) -> bool:
+async def drop_tail(
+    db: Any, train_id: int, first: int, expected: int, count: int, *, begun_by: Any = None
+) -> bool:
     """One DELETE takes the whole tail or none of it; False when a tail slot was taken meanwhile."""
+    begun = ""
+    params: tuple[Any, ...] = (int(train_id), int(first), int(train_id), int(first))
+    if begun_by is not None:
+        begun = " OR julianday(held.starts_at) <= julianday(?)"
+        params += (begun_by.astimezone(UTC).isoformat(),)
     cur = await db.conn.execute(
         "DELETE FROM raid_slots WHERE train_id = ? AND position >= ? AND NOT EXISTS ("
         "SELECT 1 FROM raid_slots AS held WHERE held.train_id = ? AND held.position >= ? "
-        "AND held.user_id IS NOT NULL)",
-        (int(train_id), int(first), int(train_id), int(first)),
+        f"AND (held.user_id IS NOT NULL{begun}))",
+        params,
     )
     if cur.rowcount != int(expected):
         if cur.rowcount:
@@ -578,6 +589,23 @@ async def release_slot(
     )
 
 
+def hour_over(bot: Any, guild: Any, train: Any, slot: Any) -> Outcome | None:
+    """Both doors' put-in and take-off ask here: a finished hour of a running train is history."""
+    if not rt.slot_over(train["status"], slot, datetime.now(UTC)):
+        return None
+    return refusal(
+        rt.resize_word(
+            bot.store,
+            guild.id,
+            RAIDTRAIN_SLOT_OVER_KEY,
+            position=int(slot["position"]),
+            title=train["title"],
+        ),
+        SLOT_OVER_CODE,
+        409,
+    )
+
+
 async def assign_slot(
     bot: Any,
     guild: Any,
@@ -601,6 +629,9 @@ async def assign_slot(
         return refusal(
             SLOT_UNKNOWN.format(position=position, last=len(slots)), NO_SUCH_SLOT_CODE, 404
         )
+    over = hour_over(bot, guild, train, wanted)
+    if over is not None:
+        return over
     if wanted["user_id"] is not None:
         await empty_slot(bot.db, wanted["id"])
     if not await take_slot(bot.db, wanted["id"], member_id, login, actor_id(actor)):
@@ -635,6 +666,9 @@ async def unassign_slot(
         return refusal(
             SLOT_UNKNOWN.format(position=position, last=len(slots)), NO_SUCH_SLOT_CODE, 404
         )
+    over = hour_over(bot, guild, train, wanted)
+    if over is not None:
+        return over
     held_by = wanted["user_id"]
     if not await empty_slot(bot.db, wanted["id"]):
         return refusal(NOBODY_THERE.format(position=position), ALREADY_EMPTY_CODE, 409)
@@ -748,25 +782,30 @@ async def resize_train(
             BAD_SIZE_CODE,
             400,
         )
-    plan = rt.resize_plan(fresh, await slots_for(bot.db, fresh["id"]), count)
+    now = datetime.now(UTC)
+    plan = rt.resize_plan(fresh, await slots_for(bot.db, fresh["id"]), count, now)
     if plan is None:
         return refusal(word(RAIDTRAIN_RESIZE_UNREADABLE_KEY, title=title), REFUSED, 409)
     if plan.after == plan.before:
         return Outcome(True, word(RAIDTRAIN_RESIZE_SAME_KEY, title=title, count=count), value=count)
-    if plan.taken:
-        return refusal(
-            word(
-                RAIDTRAIN_RESIZE_TAKEN_KEY,
-                positions=rt.positions_list(plan.taken),
-                title=title,
-                count=plan.before,
-            ),
-            SLOT_TAKEN_CODE,
-            409,
-        )
+    stuck = shrink_refusal(word, title, plan)
+    if stuck is not None:
+        return stuck
     if plan.added:
         await grow_train(bot.db, fresh["id"], plan.added, count)
-    elif not await drop_tail(bot.db, fresh["id"], min(plan.removed), len(plan.removed), count):
+    elif not await drop_tail(
+        bot.db,
+        fresh["id"],
+        min(plan.removed),
+        len(plan.removed),
+        count,
+        begun_by=datetime.now(UTC) if status in rt.CLOCK_STATUSES else None,
+    ):
+        again = rt.resize_plan(
+            fresh, await slots_for(bot.db, fresh["id"]), count, datetime.now(UTC)
+        )
+        if again is not None and again.started:
+            return shrink_refusal(word, title, again)
         return refusal(
             word(RAIDTRAIN_RESIZE_RACED_KEY, title=title, count=plan.before),
             SLOT_TAKEN_CODE,
@@ -794,6 +833,33 @@ async def resize_train(
     if event_id:
         said = f"{said} {word(RAIDTRAIN_RESIZE_EVENT_KEPT_KEY, event_id=int(event_id))}"
     return Outcome(True, said, value=count)
+
+
+def shrink_refusal(word: Any, title: Any, plan: Any) -> Outcome | None:
+    """A begun slot is named before a taken one: taking somebody off would not free it."""
+    if plan.started:
+        return refusal(
+            word(
+                RAIDTRAIN_RESIZE_STARTED_KEY,
+                positions=rt.positions_list(plan.started),
+                title=title,
+                count=plan.before,
+            ),
+            SLOT_STARTED_CODE,
+            409,
+        )
+    if plan.taken:
+        return refusal(
+            word(
+                RAIDTRAIN_RESIZE_TAKEN_KEY,
+                positions=rt.positions_list(plan.taken),
+                title=title,
+                count=plan.before,
+            ),
+            SLOT_TAKEN_CODE,
+            409,
+        )
+    return None
 
 
 def event_where(bot: Any, guild: Any, slots: Any) -> Where:
@@ -1300,6 +1366,7 @@ async def build_card(
     view = RaidPanel(minutes_for(bot, guild.id))
     view.where = CARD
     view.train_id = int(train["id"])
+    ahead = rt.still_ahead(train["status"], slots, datetime.now(UTC))
     picks = rt.card_selects(
         train["status"],
         organizer=organizer,
@@ -1311,19 +1378,19 @@ async def build_card(
             linked=bool(login),
             require_link=require,
         ),
-        has_taken=bool(rt.taken_positions(slots)),
+        has_taken=bool(rt.taken_positions(ahead)),
     )
     if rt.CLAIM_SELECT in picks:
         view.add_item(SlotPick(slots, rt.OPEN_SLOTS, CLAIM_PLACEHOLDER, DO_CLAIM, row=0))
     if rt.TAKE_OFF_SELECT in picks:
         view.add_item(
             SlotPick(
-                slots,
+                ahead,
                 rt.TAKEN_SLOTS,
                 TAKE_OFF_PLACEHOLDER,
                 DO_UNASSIGN,
                 row=1,
-                names=names_in(guild, slots),
+                names=names_in(guild, ahead),
             )
         )
     for move in rt.card_buttons(
@@ -1335,6 +1402,7 @@ async def build_card(
         has_event=bool(_row(train, "event_id")),
         resizer=may_resize(bot, actor, train),
         resize_label=rt.resize_label(bot.store, guild.id),
+        fillable=bool(ahead),
     ):
         view.add_item(MoveButton(move))
     return (embed, view)
@@ -1426,16 +1494,18 @@ async def build_put_in(
     view.train_id = int(train["id"])
     view.first = previous.first
     view.member_id = previous.member_id
-    view.add_item(
-        SlotPick(
-            slots,
-            rt.ALL_SLOTS,
-            SLOT_PLACEHOLDER,
-            DO_SEAT,
-            row=0,
-            names=names_in(guild, slots),
+    ahead = rt.still_ahead(train["status"], slots, datetime.now(UTC))
+    if ahead:
+        view.add_item(
+            SlotPick(
+                ahead,
+                rt.ALL_SLOTS,
+                SLOT_PLACEHOLDER,
+                DO_SEAT,
+                row=0,
+                names=names_in(guild, ahead),
+            )
         )
-    )
     view.add_item(WhoPick(row=1))
     view.add_item(MoveButton(rt.PUT_THEM_IN_MOVE))
     view.add_item(MoveButton(rt.BACK_MOVE._replace(row=2)))
