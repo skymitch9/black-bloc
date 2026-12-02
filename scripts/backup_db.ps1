@@ -26,9 +26,9 @@ if ($LASTEXITCODE -ne 0) {
 }
 $kept = if (Test-Path $out) { '; the earlier copy for today was kept' } else { '' }
 & $Flyctl ssh console --app black-bloc -C "rm -f $remote" 2>&1 | Out-Null
-& $Flyctl ssh console --app black-bloc -C "python3 -m black_bloc.dbsnapshot" 2>&1 | Out-Null
-if ($LASTEXITCODE -ne 0) {
-    Write-Log "FAILED (snapshot step exited $LASTEXITCODE by $auth; nothing was pulled$kept)"
+$said = (& $Flyctl ssh console --app black-bloc -C "python3 -m black_bloc.dbsnapshot" 2>&1 | Out-String)
+if ($said -notmatch 'snapshot written to') {
+    Write-Log "FAILED (snapshot step did not report success by $auth; nothing was pulled$kept)"
     exit 1
 }
 & $Flyctl ssh sftp get $remote $part --app black-bloc 2>&1 | Out-Null

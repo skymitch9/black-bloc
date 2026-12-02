@@ -24,8 +24,15 @@ if args[0] == "status":
     sys.exit(1 if os.environ.get("FAKE_STATUS") == "fail" else 0)
 if args[:2] == ["ssh", "console"]:
     command = args[args.index("-C") + 1]
-    if "dbsnapshot" in command and os.environ.get("FAKE_SNAPSHOT") == "fail":
-        sys.exit(3)
+    if "dbsnapshot" in command:
+        mode = os.environ.get("FAKE_SNAPSHOT")
+        if mode == "fail":
+            print("Error: ssh shell: Process exited with status 3")
+            sys.exit(1)
+        print("snapshot written to /data/black_bloc-nightly-snapshot.sqlite3")
+        if mode == "handle":
+            print("Error: The handle is invalid.")
+            sys.exit(1)
     sys.exit(0)
 if args[:3] == ["ssh", "sftp", "get"]:
     remote, local = args[3], args[4]
@@ -204,6 +211,14 @@ def test_e_a_failed_snapshot_pulls_nothing(env, tmp_path):
     assert " FAILED (snapshot" in last and "earlier copy for today was kept" in last
     assert day_file(env).read_bytes() == before
     assert "sftp" not in env["calls"].read_text(encoding="utf-8")
+
+
+def test_e_a_windowless_flyctl_error_after_a_good_snapshot_still_backs_up(env, tmp_path):
+    served = build_db(tmp_path / "served.sqlite3", "windowless")
+    done = run(env, db=served, snapshot="handle")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert " ok by login " in db_lines(env)[-1]
+    assert day_file(env).read_bytes() == served.read_bytes()
 
 
 def test_e_the_stale_remote_snapshot_is_removed_before_the_snapshot(env, tmp_path):
