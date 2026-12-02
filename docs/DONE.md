@@ -44,6 +44,10 @@
 > Entries are moved here WHOLE from [`TODO.md`](TODO.md), never summarised, and
 > never edited afterwards. A wrong entry gets a superseding one above it.
 
+## 2026-12-02 - the nightly backup left the main PC: the VM job is the backup, the PC task is disabled, PR 1 merged
+
+Measured Wed 2026-12-02 07:54-08:10 Phoenix. The first SCHEDULED run on the home server's Docker VM passed (04:00:17, exit 0, 15,724,544 bytes, `integrity ok, 117 tables`, pictures tar, outbox copy, status file ok, freshness check `fresh` at 08:00) and so did the PC's own 04:00 run (same size, integrity ok). Then, on the owner's yes of 2026-12-01 (*"Yes to both"*, relayed by the pilot session): **PR 1 merged** (`05996672`; `scripts/backup_db.ps1` pulls to a temporary name and only a verified pull replaces the day's file; no deploy), a defect in it found and fixed within minutes (flyctl's exit code without a console - see `access/deploy.md`), and **the scheduled task "BlackBloc DB backup" DISABLED, not deleted** at 08:10. NOT verified: a night with ONLY the VM job (the first is 2026-12-03 04:00); a restore from a VM copy onto Fly. The whole story with what is still owed stays in `TODO.md` (Session 2026-12-01) until the uploader's clean-up is cleared and the PC token is revoked; the layout, custody and drills are in `access/RECOVERY.md`.
+
 ## 2026-12-01 - the no-Member role audit, signed off (v278 + v279)
 
 Owner sign-off, Tue 2026-12-01 08:0x Phoenix, verbatim: *"Looks right"* (answering "Does the role audit look right in Discord?"). NOT measured by a session: nothing in Discord was exercised by Claude (the panel, the rules post, a real removal, Revert, the daily post), nor phone width, nor the 502 Revert path - the sign-off is the owner's own look. The TODO entry, moved whole:
