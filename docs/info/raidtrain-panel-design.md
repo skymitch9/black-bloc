@@ -273,7 +273,7 @@ rewrote it — measured, correct as it stands) and it becomes a field on the car
 
 ### The sub-panels
 
-**`Put somebody in…`** (organizer) — row 0 `Select` over **all** slots (assigning over a taken seat
+**`Put somebody in…`** (organizer) — row 0 `Select` over **all** slots — on a `live` train only those not yet ended (`rt.still_ahead`), and no select at all when none are left (2026-12-01) — (assigning over a taken seat
 is deliberate; `_assign` `:1257` empties first); row 1 `UserSelect` "Who takes it?"; row 2 `Put them
 in` · `Back`. The confirm re-reads both picks and calls `assign_slot`. `MEMBER_NOT_LINKED` `:121`
 stays its refusal — it depends on a value chosen *after* the control renders, so it is a worded
