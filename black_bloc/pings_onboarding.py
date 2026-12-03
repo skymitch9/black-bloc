@@ -187,7 +187,10 @@ async def written(bot: Any, guild_id: int) -> tuple[str, ...] | None:
         found = json.loads(row["details"] or "{}")
     except ValueError:
         return None
-    return tuple(str(one) for one in found.get("prompts") or ())
+    if not isinstance(found, dict):
+        return None
+    prompts = found.get("prompts")
+    return tuple(str(one) for one in prompts) if isinstance(prompts, list) else ()
 
 
 def feed_options(bot: Any, guild: Any) -> tuple[tuple[str, tuple[int, ...], str], ...]:

@@ -684,6 +684,22 @@ async def test_what_black_bloc_last_wrote_comes_off_its_own_log_row(bot, streame
     assert await onboarding.written(bot, GUILD) == ()
 
 
+@pytest.mark.parametrize(
+    ("given", "found"),
+    [("null", None), ("[1]", None), ("{}", ()), ('{"prompts": "Pings?"}', ())],
+)
+async def test_a_sync_row_whose_details_are_not_a_record_of_titles_reads_as_none(
+    bot, given, found
+):
+    await bot.db.conn.execute(
+        "INSERT INTO action_log(guild_id, at, kind, details) VALUES (?, ?, ?, ?)",
+        (GUILD, "2026-12-03T00:00:00+00:00", "pings.onboarding_synced", given),
+    )
+    await bot.db.conn.commit()
+
+    assert await onboarding.written(bot, GUILD) == found
+
+
 async def test_with_the_switch_off_and_no_rename_ownership_is_exactly_as_before(bot):
     bot.guild.prompts = [a_foreign_prompt(PINGS_ONBOARDING_TITLE)]
     await pings.setup_events_role(bot, bot.guild, by=STAFF)
