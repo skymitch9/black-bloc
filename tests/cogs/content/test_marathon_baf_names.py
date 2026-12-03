@@ -339,3 +339,35 @@ async def test_the_preview_counts_what_marking_would_reach_and_writes_and_posts_
     again = await names.preview_baf_name(bot, bot.guild, marathon, CREW)
     assert done.ok and again.ok and again.value is None
     assert again.message == mt.BAF_NAME_ALREADY.format(runner=CREW)
+
+
+async def test_a_double_press_writes_one_row_and_one_log_row(bot, cog, monkeypatch):
+    cog.client.runs_given = list(CREW_RUNS)
+    marathon = await ready(bot, cog)
+
+    async def unseen(db, guild_id, name):
+        return None
+
+    monkeypatch.setattr(names, "named_row", unseen)
+    first = await names.mark_baf_name(bot, bot.guild, FakeActor(), marathon, CREW)
+    second = await names.mark_baf_name(bot, bot.guild, FakeActor(), marathon, CREW)
+
+    assert first.ok and first.value and second.ok
+    assert second.message == mt.BAF_NAME_ALREADY.format(runner=CREW)
+    assert len(await baf_names_of(bot.db, GUILD)) == 1
+    assert len(await rows_of(bot, "marathon.baf_name_marked")) == 1
+
+
+async def test_unmarking_keeps_the_row_and_marking_again_brings_back_the_same_stand_in_id(bot, cog):
+    cog.client.runs_given = list(CREW_RUNS)
+    marathon = await ready(bot, cog)
+    done = await names.mark_baf_name(bot, bot.guild, FakeActor(), marathon, CREW)
+    gone = await names.unmark_by_id(bot, bot.guild, FakeActor(), marathon, done.value)
+    assert gone.ok and await baf_names_of(bot.db, GUILD) == []
+    assert (await people_of(bot, marathon, "Pre-show"))[0]["user_id"] is None
+
+    back = await names.mark_baf_name(bot, bot.guild, FakeActor(), marathon, CREW)
+
+    assert back.ok and back.value == done.value
+    assert (await people_of(bot, marathon, "Pre-show"))[0]["user_id"] == -done.value
+    assert len(await rows_of(bot, "marathon.baf_name_marked")) == 2

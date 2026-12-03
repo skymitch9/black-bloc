@@ -151,7 +151,9 @@ async def mark_baf_name(
     name, stopped = await checked(bot, guild, marathon, runner_name)
     if stopped is not None:
         return stopped
-    name_id = await insert_baf_name(bot.db, guild.id, name, actor_id(actor))
+    name_id, written = await insert_baf_name(bot.db, guild.id, name, actor_id(actor))
+    if not written:
+        return Outcome(True, mt.BAF_NAME_ALREADY.format(runner=name))
     await log_action(
         bot,
         guild,
@@ -172,7 +174,7 @@ async def mark_baf_name(
 async def unmark_baf_name(
     bot: Any, guild: Any, actor: Any, marathon: Any, row: Any, *, via: str = VIA_DISCORD
 ) -> Outcome:
-    if row is None or not await delete_baf_name(bot.db, row["id"]):
+    if row is None or not await delete_baf_name(bot.db, row["id"], actor_id(actor)):
         return refusal(mt.NO_SUCH_BAF_NAME, NO_SUCH_CODE, 404)
     await log_action(
         bot,

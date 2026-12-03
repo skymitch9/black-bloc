@@ -855,7 +855,7 @@ async def seed_world(client, web, guild, wf) -> dict:
     # Opt-out: Interview Crew hosts Blaster Master and is paired (hosts are always found) — so
     # both opt-out moves reach a BaF person and answer 200 in words.
     await upsert_pairing(db, guild_id, marathon_id, "Interview Crew", HOST_MEMBER_ID, 7)
-    marathon_baf_name_id = await insert_baf_name(db, guild_id, "Generic Crew", 7)
+    marathon_baf_name_id, _ = await insert_baf_name(db, guild_id, "Generic Crew", 7)
     # Request #17: a menu that ends with this marathon and holds an earlier end, so the drawer's
     # Roles ending line has a row and Use the earlier end reaches a held menu.
     held_menu = await create_menu(db, guild_id, "btb-2027", "Back to Black 2027", None, "staff")

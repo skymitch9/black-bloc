@@ -5427,6 +5427,8 @@ async def test_schema_113_gives_a_schema_112_file_the_baf_names_and_keeps_its_pa
             "runner_name",
             "added_by",
             "added_at",
+            "removed_at",
+            "removed_by",
         }
         cur = await again.conn.execute("SELECT runner_name, user_id FROM marathon_people")
         assert [tuple(row) for row in await cur.fetchall()] == [("casey", 5)]

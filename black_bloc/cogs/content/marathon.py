@@ -535,7 +535,8 @@ async def delete_pairing(db: Any, pairing_id: int) -> bool:
 
 async def baf_names_of(db: Any, guild_id: int) -> list[Any]:
     cur = await db.conn.execute(
-        "SELECT * FROM marathon_baf_names WHERE guild_id = ? ORDER BY runner_name, id",
+        "SELECT * FROM marathon_baf_names WHERE guild_id = ? AND removed_at IS NULL "
+        "ORDER BY runner_name, id",
         (int(guild_id),),
     )
     return list(await cur.fetchall())
@@ -552,29 +553,43 @@ async def baf_name_by_id(db: Any, guild_id: int, name_id: Any) -> Any:
     except (TypeError, ValueError):
         return None
     cur = await db.conn.execute(
-        "SELECT * FROM marathon_baf_names WHERE id = ? AND guild_id = ?", (wanted, int(guild_id))
+        "SELECT * FROM marathon_baf_names WHERE id = ? AND guild_id = ? AND removed_at IS NULL",
+        (wanted, int(guild_id)),
     )
     return await cur.fetchone()
 
 
-async def insert_baf_name(db: Any, guild_id: int, runner_name: str, added_by: Any) -> int:
+async def insert_baf_name(
+    db: Any, guild_id: int, runner_name: str, added_by: Any
+) -> tuple[int, bool]:
+    """`(id, written)`: a new row, else the name's one row brought back, else already live."""
+    key = (int(guild_id), mt.runner_key(runner_name))
     cur = await db.conn.execute(
         "INSERT OR IGNORE INTO marathon_baf_names(guild_id, runner_name, added_by, added_at) "
         "VALUES (?, ?, ?, ?)",
-        (int(guild_id), mt.runner_key(runner_name), added_by, now_iso()),
+        (*key, added_by, now_iso()),
     )
+    written = cur.rowcount > 0
+    if not written:
+        cur = await db.conn.execute(
+            "UPDATE marathon_baf_names SET removed_at = NULL, removed_by = NULL, added_by = ?, "
+            "added_at = ? WHERE guild_id = ? AND runner_name = ? AND removed_at IS NOT NULL",
+            (added_by, now_iso(), *key),
+        )
+        written = cur.rowcount > 0
     await db.conn.commit()
-    if cur.rowcount:
-        return int(cur.lastrowid)
     found = await db.conn.execute(
-        "SELECT id FROM marathon_baf_names WHERE guild_id = ? AND runner_name = ?",
-        (int(guild_id), mt.runner_key(runner_name)),
+        "SELECT id FROM marathon_baf_names WHERE guild_id = ? AND runner_name = ?", key
     )
-    return int((await found.fetchone())["id"])
+    return (int((await found.fetchone())["id"]), written)
 
 
-async def delete_baf_name(db: Any, name_id: int) -> bool:
-    cur = await db.conn.execute("DELETE FROM marathon_baf_names WHERE id = ?", (int(name_id),))
+async def delete_baf_name(db: Any, name_id: int, removed_by: Any = None) -> bool:
+    cur = await db.conn.execute(
+        "UPDATE marathon_baf_names SET removed_at = ?, removed_by = ? "
+        "WHERE id = ? AND removed_at IS NULL",
+        (now_iso(), removed_by, int(name_id)),
+    )
     await db.conn.commit()
     return cur.rowcount > 0
 

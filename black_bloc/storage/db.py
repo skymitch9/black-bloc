@@ -1304,6 +1304,8 @@ CREATE TABLE IF NOT EXISTS marathon_baf_names (
     runner_name TEXT    NOT NULL,
     added_by    INTEGER,
     added_at    TEXT    NOT NULL,
+    removed_at  TEXT,
+    removed_by  INTEGER,
     UNIQUE (guild_id, runner_name)
 );
 

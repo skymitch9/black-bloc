@@ -10025,7 +10025,7 @@ function marathonRematch(row) {
       const key = one.name.trim().toLowerCase();
       const pairing = state.marathonPeople.find((p) => p.runner_name === key && p.marathon_id === row.id)
         || state.marathonPeople.find((p) => p.runner_name === key && p.marathon_id === null);
-      const named = state.marathonBafNames.find((n) => n.runner_name === key);
+      const named = state.marathonBafNames.find((n) => n.runner_name === key && !n.removed_at);
       const sheet = one.sheet_login || one.login || null;
       const fixed = pairing && pairing.twitch_login ? pairing.twitch_login : null;
       const login = fixed || sheet;
@@ -11006,7 +11006,7 @@ route('GET', '/api/marathons/optout-except', (context) => {
 
 // The bot's marathon_baf_names.marked_names: every marked name, and the pairing that decides it instead.
 function marathonBafNamesList() {
-  return state.marathonBafNames.map((one) => {
+  return state.marathonBafNames.filter((one) => !one.removed_at).map((one) => {
     const pairing = state.marathonPeople.find((p) => p.runner_name === one.runner_name && p.marathon_id === null)
       || state.marathonPeople.find((p) => p.runner_name === one.runner_name);
     return {
@@ -11712,7 +11712,7 @@ function marathonBafNameChecked(row, given) {
   const here = marathonRunsOf(row.id).flatMap((run) => run.people)
     .find((one) => one.name.trim().toLowerCase() === key && (one.not_ours_id || Number(one.user_id) > 0));
   if (here) throw new Refused(409, 'baf_name_matched', `**${name}** already matches ${memberName(here.not_ours_id || here.user_id) || here.user_id} on this schedule, so it was not marked. To make the name a person, use Link.`);
-  const already = state.marathonBafNames.some((one) => one.runner_name === key);
+  const already = state.marathonBafNames.some((one) => one.runner_name === key && !one.removed_at);
   return { name, key, already: already ? `**${name}** already counts as BaF on every schedule, so nothing was changed.` : null };
 }
 
@@ -11755,8 +11755,11 @@ route('POST', '/api/marathons/:marathon_id/baf-names', async (context) => {
   const body = await context.body();
   const { name, key, already } = marathonBafNameChecked(row, body.runner_name);
   if (already) return { ...marathonBoard(row), message: already };
-  const id = state.marathonBafNames.reduce((top, one) => Math.max(top, one.id), 0) + 1;
-  state.marathonBafNames.push({ id, runner_name: key, added_by: STAFF.id, added_at: new Date().toISOString() });
+  // The bot's insert_baf_name: one row per name for life; marking again brings the same row (and stand-in id) back.
+  const kept = state.marathonBafNames.find((one) => one.runner_name === key);
+  const id = kept ? kept.id : state.marathonBafNames.reduce((top, one) => Math.max(top, one.id), 0) + 1;
+  if (kept) Object.assign(kept, { removed_at: null, removed_by: null, added_by: STAFF.id, added_at: new Date().toISOString() });
+  else state.marathonBafNames.push({ id, runner_name: key, added_by: STAFF.id, added_at: new Date().toISOString() });
   logAction('web.marathon.baf_name_marked', { details: { marathon_id: row.id, baf_name_id: id, runner: name, everywhere: true, via: 'website' } });
   marathonRematchActive(row);
   return { ...marathonBoard(row), message: `**${name}** counts as BaF on every schedule from now on, with no member.` };
@@ -11765,9 +11768,9 @@ route('POST', '/api/marathons/:marathon_id/baf-names', async (context) => {
 route('DELETE', '/api/marathons/:marathon_id/baf-names/:name_id', (context) => {
   requireStaff(context.session);
   const row = marathonOf(context.params.marathon_id);
-  const found = state.marathonBafNames.find((one) => String(one.id) === String(context.params.name_id));
+  const found = state.marathonBafNames.find((one) => String(one.id) === String(context.params.name_id) && !one.removed_at);
   if (!found) throw new Refused(404, 'no_such_baf_name', 'That name does not count as BaF any more, so nothing was changed.');
-  state.marathonBafNames = state.marathonBafNames.filter((one) => one !== found);
+  Object.assign(found, { removed_at: new Date().toISOString(), removed_by: STAFF.id });
   logAction('web.marathon.baf_name_unmarked', { details: { marathon_id: row.id, baf_name_id: found.id, runner: found.runner_name, everywhere: true, via: 'website' } });
   marathonRematchActive(row);
   return { ...marathonBoard(row), message: `**${found.runner_name}** no longer counts as BaF — the automatic match decides again.` };
