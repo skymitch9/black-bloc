@@ -66,6 +66,10 @@ jobs:
         run: node site/mock/listfilter.test.mjs
       - name: Runs page paging and demo
         run: node site/mock/runs-state.test.mjs
+      - name: Timed roles page fixtures
+        run: node site/mock/rolemenus-end.test.mjs
+      - name: Leaderboard fixtures
+        run: node site/mock/leaderboard.test.mjs
       - name: Table height fit
         run: node site/mock/tablefit.test.mjs
       - name: Shared field aids

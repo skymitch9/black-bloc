@@ -4,6 +4,9 @@
 
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url));
 const run = (...files) => {
@@ -22,6 +25,11 @@ const DIR = 'site/mock/fixtures/undef';
 const good = run(`${DIR}/good.js`, `${DIR}/shared.js`, `${DIR}/more.js`);
 is('every name in the good fixture resolves', good.code, 0);
 is('the good fixture reports nothing', good.out.includes('is not'), false);
+
+const empty = mkdtempSync(join(tmpdir(), 'undef-empty-'));
+const none = run(empty);
+rmSync(empty, { recursive: true });
+is('a folder with no scripts is a check that did not run', none.code, 2);
 
 const bad = run(`${DIR}/bad.js`);
 is('the bad fixture fails', bad.code, 1);

@@ -14,6 +14,7 @@ if (!process.execArgv.includes('--expose-internals')) {
     ['--expose-internals', ...process.execArgv, fileURLToPath(import.meta.url), ...process.argv.slice(2)],
     { stdio: 'inherit' },
   );
+  if (again.status === null) console.error(`undef: the check's own process did not finish (${again.error?.message ?? again.signal}); this check did NOT run`);
   process.exit(again.status ?? 2);
 }
 
@@ -314,6 +315,10 @@ const findings = [];
 let refCount = 0;
 let importCount = 0;
 const files = filesOf(process.argv.slice(2));
+if (!files.length) {
+  console.error('undef: found no scripts to check; this check did NOT run');
+  process.exit(2);
+}
 for (const file of files) {
   let ast;
   try {
@@ -349,7 +354,7 @@ for (const file of files) {
 }
 
 if (findings.length) {
-  console.error(`undef: not ok - ${findings.length} name(s) nothing defines`);
+  console.error(`undef: not ok - ${findings.length} finding(s)`);
   for (const said of findings) console.error(`  ${said}`);
   process.exit(1);
 }

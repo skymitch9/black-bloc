@@ -95,6 +95,10 @@ if ($env:BLACKBLOC_SKIP_GATE -eq "1") {
     if ($LASTEXITCODE -ne 0) { Write-Error "REFUSED: the bracket drawing fixtures are not green." }
     node site/mock/rolemenus-end.test.mjs
     if ($LASTEXITCODE -ne 0) { Write-Error "REFUSED: the Timed roles page fixtures are not green." }
+    node site/mock/runs-state.test.mjs
+    if ($LASTEXITCODE -ne 0) { Write-Error "REFUSED: the runs page fixtures are not green." }
+    node site/mock/leaderboard.test.mjs
+    if ($LASTEXITCODE -ne 0) { Write-Error "REFUSED: the leaderboard fixtures are not green." }
 }
 
 if ($GateOnly) {
