@@ -1002,7 +1002,7 @@ def test_a_baf_name_makes_the_run_ours_under_a_stand_in_id_that_is_no_discord_me
         Person("Back to  Black Crew", "gamesdonequick", "runner"),
         Person("Sky", None, "host"),
     ]
-    found = mt.match_people(people, {"gamesdonequick": 9}, [], named_baf=CREW, scan_hosts=True)
+    found = mt.match_people(people, {"somebody": 9}, [], named_baf=CREW, scan_hosts=True)
     assert found[0] == {
         "name": "Back to  Black Crew",
         "login": "gamesdonequick",
@@ -1018,15 +1018,29 @@ def test_a_baf_name_makes_the_run_ours_under_a_stand_in_id_that_is_no_discord_me
     assert mt.unmatched_names([row_of]) == ["Sky"]
 
 
-def test_a_pairing_beats_a_baf_name_and_a_baf_name_beats_the_link_and_the_username():
-    people = [Person("Crew", "crewlogin", "runner")]
+def test_a_pairing_the_link_and_the_username_each_beat_a_baf_name_which_comes_last():
+    linked = [Person("Crew", "crewlogin", "runner")]
+    bare = [Person("Crew", None, "runner")]
     named = [{"id": 2, "runner_name": "crew"}]
     pairing = [{"marathon_id": 7, "runner_name": "crew", "user_id": 5}]
-    assert mt.match_people(people, {}, pairing, marathon_id=7, named_baf=named)[0]["user_id"] == 5
-    found = mt.match_people(
-        people, {"crewlogin": 8}, [], usernames={"crew": 6}, marathon_id=7, named_baf=named
-    )
-    assert found[0]["user_id"] == -2
+    everywhere = [{"marathon_id": None, "runner_name": "crew", "user_id": 4}]
+
+    def matched(people, links=None, pairings=(), usernames=None):
+        return mt.match_people(
+            people,
+            links or {},
+            list(pairings),
+            usernames=usernames,
+            marathon_id=7,
+            named_baf=named,
+        )[0]["user_id"]
+
+    assert matched(linked, {"crewlogin": 8}, pairing, {"crew": 6}) == 5
+    assert matched(linked, {"crewlogin": 8}, everywhere, {"crew": 6}) == 4
+    assert matched(linked, {"crewlogin": 8}, (), {"crew": 6}) == 8
+    assert matched(bare, {}, (), {"crew": 6}) == 6
+    assert matched(bare) == -2
+    assert matched(linked, {"other": 8}) == -2
 
 
 def test_a_baf_name_obeys_the_host_and_commentator_rules_and_no_role_rule_reaches_it():

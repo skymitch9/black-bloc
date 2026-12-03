@@ -10029,10 +10029,10 @@ function marathonRematch(row) {
       const login = fixed || sheet;
       if (one.part === 'runner' || hosts) {
         if (pairing) userId = pairing.user_id;
-        else if (named) userId = -named.id;
         else userId = login ? links.get(String(login).toLowerCase()) || null : null;
         // The mock has no Discord-name match; `name_match` stands in for one.
         if (!userId && one.name_match) userId = one.name_match;
+        if (!userId && named) userId = -named.id;
       }
       const rest = { ...one };
       delete rest.sheet_login;
@@ -11684,6 +11684,9 @@ route('POST', '/api/marathons/:marathon_id/baf-names', async (context) => {
   const key = name.toLowerCase();
   const clash = state.marathonPeople.find((one) => one.runner_name === key && (one.marathon_id === null || one.marathon_id === row.id));
   if (clash) throw new Refused(409, 'baf_name_paired', `**${name}** is linked to ${memberName(clash.user_id) || clash.user_id}, so it was not marked. Unlink it first, then mark it as BaF.`);
+  const here = marathonRunsOf(row.id).flatMap((run) => run.people)
+    .find((one) => one.name.trim().toLowerCase() === key && (one.not_ours_id || Number(one.user_id) > 0));
+  if (here) throw new Refused(409, 'baf_name_matched', `**${name}** already matches ${memberName(here.not_ours_id || here.user_id) || here.user_id} on this schedule, so it was not marked. To make the name a person, use Link.`);
   if (state.marathonBafNames.some((one) => one.runner_name === key)) {
     return { ...marathonBoard(row), message: `**${name}** already counts as BaF on every schedule, so nothing was changed.` };
   }

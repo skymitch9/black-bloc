@@ -1995,3 +1995,26 @@ async def test_a_name_counted_as_baf_with_no_member_is_one_website_row_each_way(
     assert again.status_code == 404 and again.json()["error"] == "no_such_baf_name"
     blank = client.post(f"/api/marathons/{marathon_id}/baf-names", json={"runner_name": " "})
     assert blank.status_code == 422 and blank.json()["error"] == "no_runner"
+
+
+async def test_marking_from_the_site_never_displaces_a_member_another_marathon_matches_by_link(
+    client, sign_in, web, cog, wf
+):
+    sign_in(client)
+    cog.client.runs_given = [a_run(4, 30, "Pre-show", [("Sky", None, "runner")])]
+    here = add(client).json()["id"]
+    cog.client.runs_given = list(SCHEDULE)
+    there = add(client, schedule_url=URL + "?other").json()["id"]
+    out = client.post(f"/api/marathons/{there}/people/{SKY}/opt-out")
+    assert out.status_code == 200, out.text
+
+    marked = client.post(f"/api/marathons/{here}/baf-names", json={"runner_name": "Sky"})
+
+    assert marked.status_code == 200, marked.text
+    assert next(one for one in marked.json()["baf"] if one["name"] == "Sky")["generic"] is True
+    board = client.get(f"/api/marathons/{there}/people").json()
+    sky = next(one for one in board["baf"] if one["name"] == "Sky")
+    assert sky["user_id"] == str(SKY) and sky["generic"] is False
+    refused = client.post(f"/api/marathons/{there}/baf-names", json={"runner_name": "sky"})
+    assert refused.status_code == 409 and refused.json()["error"] == "baf_name_matched"
+    assert "Link" in refused.json()["message"]

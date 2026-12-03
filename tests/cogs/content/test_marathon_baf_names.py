@@ -12,7 +12,7 @@ from black_bloc.cogs.content.marathon import (
     pair_runner,
     upsert_pairing,
 )
-from tests.cogs.content.test_marathon import NOW, URL, a_run, bot, cog, threading
+from tests.cogs.content.test_marathon import NOW, SKY, URL, a_run, bot, cog, threading
 from tests.cogs.content.test_marathon_public import ready
 from tests.cogs.content.test_marathon_runner_posts import (
     EVENTS,
@@ -99,6 +99,66 @@ async def test_a_blank_name_or_a_name_a_pairing_decides_is_refused_in_words(bot,
     paired = await names.mark_baf_name(bot, bot.guild, FakeActor(), marathon, CREW)
     assert not paired.ok and paired.status == 409
     assert paired.message == mt.BAF_NAME_PAIRED.format(runner=CREW, member=f"<@{MEMBER}>")
+    assert await baf_names_of(bot.db, GUILD) == []
+    assert "marathon.baf_name_marked" not in await kinds(bot.db)
+
+
+async def press_mark(bot, marathon, name):
+    """The People slot's Count as BaF, no member, as its button hands it over."""
+    from black_bloc.cogs.content import marathon_people as mpc
+
+    doing = mpc.doing_for(mpc.BAF_NAME, name, None, None)
+    return await doing(bot, bot.guild, FakeActor(), marathon)
+
+
+async def sky_unmatched_here_linked_there(bot, cog):
+    from black_bloc.cogs.content.marathon_announce import set_opt_out
+
+    cog.client.runs_given = [a_run(3, 30, game="Pre-show", people=(("Sky", None, "runner"),))]
+    here = await ready(bot, cog)
+    cog.client.runs_given = [
+        a_run(8, 90, game="Super Metroid", people=(("Sky", "skyruns", "runner"),))
+    ]
+    made = await create_marathon(bot, bot.guild, FakeActor(), name="Other", url=URL + "?other")
+    assert made.ok, made.message
+    await follow(bot, cog, made.value)
+    there = await fresh(bot, made.value)
+    out = await set_opt_out(bot, bot.guild, FakeActor(), there, [SKY], True)
+    assert out.ok, out.message
+    assert (await people_of(bot, here, "Pre-show"))[0]["user_id"] is None
+    assert (await people_of(bot, there, "Super Metroid"))[0]["user_id"] == SKY
+    return here, await fresh(bot, there)
+
+
+async def test_marking_a_name_never_displaces_a_member_another_marathon_matches_by_link(
+    bot, cog, monkeypatch
+):
+    here, there = await sky_unmatched_here_linked_there(bot, cog)
+    said: list[str] = []
+    sent = FakeChannel.send
+
+    async def send(self, content=None, **kwargs):
+        said.append(str(content or ""))
+        return await sent(self, content, **kwargs)
+
+    monkeypatch.setattr(FakeChannel, "send", send)
+
+    done = await press_mark(bot, here, "Sky")
+
+    assert done.ok, done.message
+    assert mt.is_generic((await people_of(bot, here, "Pre-show"))[0])
+    kept = (await people_of(bot, there, "Super Metroid"))[0]
+    assert kept["user_id"] == SKY and not mt.is_generic(kept)
+    assert not [one for one in said if "Super Metroid" in one]
+
+
+async def test_a_name_that_matches_a_member_here_is_refused_in_words_and_marks_nothing(bot, cog):
+    _here, there = await sky_unmatched_here_linked_there(bot, cog)
+
+    done = await press_mark(bot, there, "Sky")
+
+    assert not done.ok and done.status == 409 and done.code == names.MATCHED_CODE
+    assert done.message == mt.BAF_NAME_MATCHED.format(runner="Sky", member=f"<@{SKY}>")
     assert await baf_names_of(bot.db, GUILD) == []
     assert "marathon.baf_name_marked" not in await kinds(bot.db)
 

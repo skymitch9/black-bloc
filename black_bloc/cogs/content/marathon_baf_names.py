@@ -22,6 +22,7 @@ from .marathon import (
 
 NO_NAME_CODE = "no_runner"
 PAIRED_CODE = "baf_name_paired"
+MATCHED_CODE = "baf_name_matched"
 NO_SUCH_CODE = "no_such_baf_name"
 
 
@@ -49,6 +50,20 @@ async def clash_of(db: Any, guild_id: int, marathon: Any, name: str) -> Any:
     )
 
 
+async def member_here(bot: Any, guild: Any, marathon: Any, name: str) -> int | None:
+    """The real member this name matches on this marathon today, by any route, held or not."""
+    key = mt.runner_key(name)
+    for _row, _before, after in await cog_of(bot).matched_runs(guild, marathon):
+        for person in after:
+            if mt.runner_key(person.get("name")) != key:
+                continue
+            if person.get(mt.NOT_OURS_ID):
+                return int(person[mt.NOT_OURS_ID])
+            if person.get("user_id") and not mt.is_generic(person):
+                return int(person["user_id"])
+    return None
+
+
 async def rematch_everywhere(bot: Any, guild: Any, marathon: Any, actor: Any) -> None:
     """This marathon as a pairing does, then every other active one still ahead."""
     cog = cog_of(bot)
@@ -74,6 +89,10 @@ async def mark_baf_name(
     if clash is not None:
         said = mt.BAF_NAME_PAIRED.format(runner=name, member=f"<@{int(clash['user_id'])}>")
         return refusal(said, PAIRED_CODE, 409)
+    member = await member_here(bot, guild, marathon, name)
+    if member is not None:
+        said = mt.BAF_NAME_MATCHED.format(runner=name, member=f"<@{member}>")
+        return refusal(said, MATCHED_CODE, 409)
     if await named_row(bot.db, guild.id, name) is not None:
         return Outcome(True, mt.BAF_NAME_ALREADY.format(runner=name))
     name_id = await insert_baf_name(bot.db, guild.id, name, actor_id(actor))

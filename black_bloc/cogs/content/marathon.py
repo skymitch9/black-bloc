@@ -2412,17 +2412,19 @@ class Marathons(commands.Cog):
             "renamed": len(plan.renamed),
         }
 
-    async def rematch(self, guild: Any, marathon: Any) -> int:
-        """Every run's people against today's links and pairings; a run newly ours is logged."""
+    async def matched_runs(
+        self, guild: Any, marathon: Any, named: Any = None
+    ) -> list[tuple[Any, list[dict[str, Any]], list[dict[str, Any]]]]:
+        """Each run with its stored people and today's match of them; nothing is written."""
         db = self.bot.db
         links = await links_of(db)
         pairings = await pairings_of(db, guild.id)
-        named = await baf_names_of(db, guild.id)
+        named = await baf_names_of(db, guild.id) if named is None else named
         hosts = bool(self.bot.store.get(guild.id, MARATHON_MATCH_HOSTS_KEY))
         count = bool(self.bot.store.get(guild.id, MARATHON_HOSTS_COUNT_AS_OURS_KEY))
         usernames = usernames_of(guild)
         excluded = await not_ours_of(self.bot, guild)
-        newly = 0
+        found = []
         for row in await runs_of(db, marathon["id"]):
             before = mt.people_of(row)
             after = mt.match_people(
@@ -2437,6 +2439,14 @@ class Marathons(commands.Cog):
                 not_ours=excluded,
                 named_baf=named,
             )
+            found.append((row, before, after))
+        return found
+
+    async def rematch(self, guild: Any, marathon: Any) -> int:
+        """Every run's people against today's links and pairings; a run newly ours is logged."""
+        db = self.bot.db
+        newly = 0
+        for row, before, after in await self.matched_runs(guild, marathon):
             if after == before:
                 continue
             await update_run(db, row["id"], people=json.dumps(after))

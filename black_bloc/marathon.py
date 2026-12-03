@@ -147,6 +147,10 @@ BAF_NAME_PAIRED = (
     + BAF
     + "."
 )
+BAF_NAME_MATCHED = (
+    "**{runner}** already matches {member} on this schedule, so it was not marked. To make the "
+    "name a person, use Link."
+)
 NO_BAF_NAME = "Pick or type the name as the schedule writes it, so nothing was marked."
 NO_SUCH_BAF_NAME = "That name does not count as " + BAF + " any more, so nothing was changed."
 SHOUTED = "The shoutout for **{game}** is out."
@@ -430,10 +434,10 @@ def match_people(
     not_ours: Any = frozenset(),
     named_baf: Any = (),
 ) -> list[dict[str, Any]]:
-    """Staff pairings first, then a name staff count as BaF with no member (`named_baf`), then
-    the member's Twitch link, then — only for a name the schedule gave no link for — a member
-    whose Discord username is exactly that name. A member in `not_ours` is left unmatched and
-    carries why."""
+    """Staff pairings first, then the member's Twitch link, then — only for a name the schedule
+    gave no link for — a member whose Discord username is exactly that name, and last a name
+    staff count as BaF with no member (`named_baf`). A member in `not_ours` is left unmatched
+    and carries why."""
     excluded = {int(one) for one in not_ours or ()}
     generic = {
         runner_key(_cell(row, "runner_name")): generic_id(_cell(row, "id"))
@@ -461,12 +465,14 @@ def match_people(
         login = fixed or sheet
         user_id: int | None = None
         if part == RUNNER or (match_hosts and (part != HOST or scan_hosts)):
-            user_id = int(_cell(pairing, "user_id")) if pairing is not None else generic.get(key)
+            user_id = int(_cell(pairing, "user_id")) if pairing is not None else None
             borrowed = bool(lent) and not fixed
             if user_id is None and login and not borrowed:
                 user_id = lowered.get(str(login).lower())
             if user_id is None and (not login or borrowed):
                 user_id = named.get(key)
+            if user_id is None:
+                user_id = generic.get(key)
         member = user_id is not None and not is_generic(user_id)
         held = user_id if member and int(user_id) in excluded else None
         if held is not None:
