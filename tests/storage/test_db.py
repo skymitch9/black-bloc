@@ -1003,6 +1003,36 @@ async def test_one_open_grant_per_member_role_and_event(tmp_path):
         await db.close()
 
 
+async def test_a_bracket_set_from_before_schema_113_gains_an_empty_told(tmp_path):
+    path = tmp_path / "old.sqlite3"
+    db = Database(path)
+    await db.connect()
+    await db.conn.execute(
+        "INSERT INTO tournaments(guild_id, name, format, state, created_by, created_at, "
+        "updated_at) VALUES (1, 'Knuck Up', 'single', 'running', 5, 'x', 'x')"
+    )
+    await db.conn.execute(
+        "INSERT INTO tournament_sets(tournament_id, key, side, round, position, best_of, state, "
+        "score_a, score_b) VALUES (1, 'W1-1', 'winners', 1, 1, 3, 'complete', 2, 1)"
+    )
+    await db.conn.execute("ALTER TABLE tournament_sets DROP COLUMN told")
+    await db.conn.execute("UPDATE schema_meta SET value = '112' WHERE key = 'schema_version'")
+    await db.conn.commit()
+    await db.close()
+
+    again = Database(path)
+    await again.connect()
+    try:
+        cur = await again.conn.execute("SELECT * FROM tournament_sets WHERE key = 'W1-1'")
+        row = await cur.fetchone()
+        assert row["told"] is None
+        assert (row["state"], row["score_a"], row["score_b"]) == ("complete", 2, 1)
+        cur = await again.conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'")
+        assert (await cur.fetchone())["value"] == str(SCHEMA_VERSION) == "114"
+    finally:
+        await again.close()
+
+
 async def test_a_role_menu_from_before_schema_108_gains_an_empty_held_end(tmp_path):
     path = tmp_path / "old.sqlite3"
     db = Database(path)
@@ -5417,6 +5447,8 @@ async def test_schema_114_gives_an_older_file_the_baf_names_and_keeps_its_pairin
         "VALUES (1, NULL, 'casey', 5, '2026-12-01T00:00:00+00:00')"
     )
     await db.conn.execute("DROP TABLE marathon_baf_names")
+    if stamped == "112":
+        await db.conn.execute("ALTER TABLE tournament_sets DROP COLUMN told")
     await db.conn.execute(
         "UPDATE schema_meta SET value = ? WHERE key = 'schema_version'", (stamped,)
     )
@@ -5435,6 +5467,7 @@ async def test_schema_114_gives_an_older_file_the_baf_names_and_keeps_its_pairin
             "removed_at",
             "removed_by",
         }
+        assert "told" in await again._table_columns("tournament_sets")
         cur = await again.conn.execute("SELECT runner_name, user_id FROM marathon_people")
         assert [tuple(row) for row in await cur.fetchall()] == [("casey", 5)]
         cur = await again.conn.execute("SELECT COUNT(*) AS n FROM marathon_baf_names")

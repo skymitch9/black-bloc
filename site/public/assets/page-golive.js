@@ -24,6 +24,7 @@ import {
   askForm,
   badge,
   bar,
+  boldParts,
   button,
   card,
   closeDrawer,
@@ -1366,10 +1367,12 @@ function setupCard(say) {
 
 function onboardingLines(found) {
   if (!found) return [ONBOARDING_NO_COMMUNITY];
+  const said = found.member_only_said || [];
   const lines = [];
   if (!found.managed) lines.push(ONBOARDING_OFF);
   if (!found.community) lines.push(ONBOARDING_NO_COMMUNITY);
-  if (lines.length) return lines;
+  if (lines.length) return [...lines, ...said];
+  if (found.member_only) return said;
   if (!(found.prompts || []).length) return [ONBOARDING_NOTHING];
   for (const prompt of found.prompts) {
     lines.push(`${prompt.title} — ${(prompt.options || []).join(', ') || 'nothing yet'}`);
@@ -1382,7 +1385,7 @@ function onboardingLines(found) {
 }
 
 function onboardingCard(say, found) {
-  const lines = onboardingLines(found).map((text) => el('p', { class: 'field-help', text }));
+  const lines = onboardingLines(found).map((text) => el('p', { class: 'field-help' }, boldParts(text)));
   const last = el('p', {
     class: 'field-help mono',
     text: found && found.last_synced_at
@@ -1499,7 +1502,8 @@ function warningsFor(golive, onboarding) {
   const lines = [];
   const events = golive.find((one) => one.key === PING_KEY);
   if (!events || !events.value) lines.push(NO_EVENTS_ROLE);
-  if (onboarding && onboarding.managed && onboarding.community && !onboarding.last_synced_at) {
+  if (onboarding && onboarding.managed && onboarding.community && !onboarding.member_only
+    && !onboarding.last_synced_at) {
     lines.push(ONBOARDING_DRIFTED);
   }
   return lines;

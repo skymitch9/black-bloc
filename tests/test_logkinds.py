@@ -61,6 +61,8 @@ KNOWN_DYNAMIC: dict[str, tuple[str, ...]] = {
         "brackets.card_failed",
         "brackets.card_reposted",
         "brackets.would_ping",
+        "brackets.would_archive",
+        "brackets.archive_failed",
     ),
     "black_bloc/brackets_moves.py::kind": tuple(
         f"{head}brackets.{name}"
@@ -1388,6 +1390,12 @@ def test_a_bracket_picture_that_fails_is_loud_and_its_return_is_routine():
     assert is_important("brackets.picture_failed") is True
     assert is_important("brackets.picture_back") is False
     assert feature_of("brackets.picture_failed") == feature_of("brackets.picture_back")
+
+
+def test_a_bracket_thread_that_will_not_archive_is_loud_and_a_guarded_one_is_routine():
+    assert is_important("brackets.archive_failed") is True
+    assert is_important("brackets.would_archive") is False
+    assert feature_of("brackets.archive_failed") == feature_of("brackets.would_archive")
 
 
 def test_a_raid_train_resize_is_routine_and_its_calendar_failure_is_important():

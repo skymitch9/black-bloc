@@ -14,8 +14,8 @@ RUN apt-get update \
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 
 WORKDIR /work
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md constraints.txt ./
 RUN --mount=type=cache,target=/root/.cache/pip \
     mkdir black_bloc && touch black_bloc/__init__.py \
-    && pip install -e ".[dev]" \
+    && pip install -e ".[dev]" -c constraints.txt \
     && rm -rf black_bloc

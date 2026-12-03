@@ -240,7 +240,8 @@ def test_three_groups_are_over_the_cap_and_find_is_what_reaches_the_rest():
     reached 26 when the button blocks and the live blocks merged, and `birthday` 28 when its
     block went straight to the date form with three private answers of its own, and `rolemenu`
     when the temporary-roles staff control gave every word of /rolemenu's Set the end a key, and
-    `raidtrain` when changing a train's slot count gave its twelve words keys."""
+    `raidtrain` when changing a train's slot count gave its twelve words keys, and `pings` (26)
+    when members only gained the Marathon role's refusal and the re-purposed-prompt warning."""
     over = [group for group in groups() if needs_find(group)]
     assert over == [
         "birthday",
@@ -250,6 +251,7 @@ def test_three_groups_are_over_the_cap_and_find_is_what_reaches_the_rest():
         "golive",
         "marathon",
         "modmail",
+        "pings",
         "posts",
         "raidtrain",
         "rolemenu",
@@ -525,7 +527,8 @@ def test_find_a_setting_is_offered_only_where_a_group_outgrew_the_picker():
     assert actions(group_buttons("chat")) == [KEY_PICK, "find", BACK]
     assert actions(group_buttons("core")) == [KEY_PICK, "find", BACK]
     assert actions(group_buttons("birthday")) == [KEY_PICK, "find", BACK]
-    assert actions(group_buttons("pings")) == [KEY_PICK, BACK]
+    assert actions(group_buttons("pings")) == [KEY_PICK, "find", BACK]
+    assert actions(group_buttons("youtube")) == [KEY_PICK, BACK]
 
 
 async def test_the_panel_reads_its_own_minutes_and_its_own_site_page(store):

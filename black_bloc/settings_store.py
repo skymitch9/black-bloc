@@ -4252,6 +4252,8 @@ BRACKETS_LEADERBOARD_ROWS = "brackets_leaderboard_rows"
 BRACKETS_PICKS_DEFAULT = "brackets_picks_default"
 BRACKETS_PICTURE = "brackets_picture"
 BRACKETS_PICTURE_MAX = "brackets_picture_max_entrants"
+BRACKETS_REPORT_DM = "brackets_report_dm"
+BRACKETS_ARCHIVE = "brackets_archive_on_complete"
 BRACKETS_NUMBERS: dict[str, tuple[int | None, int, int]] = {
     BRACKETS_CONFIRM_MINUTES: (12, 1, 1440),
     BRACKETS_CHECK_IN_MINUTES: (30, 5, 1440),
@@ -4288,6 +4290,8 @@ BRACKETS_BOOLS: dict[str, bool] = {
     BRACKETS_PICK_TIEBREAK: False,
     BRACKETS_PICKS_DEFAULT: True,
     BRACKETS_PICTURE: True,
+    BRACKETS_REPORT_DM: True,
+    BRACKETS_ARCHIVE: True,
 }
 BRACKETS_NAMED = ("name",)
 BRACKETS_SET = ("set",)
@@ -5157,6 +5161,24 @@ BRACKETS_PICTURE_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
     ),
 }
 BRACKETS_WORDS.update(BRACKETS_PICTURE_WORDS)
+BRACKETS_REPORT_DM_FIELDS = ("by", "set", "name", "result")
+BRACKETS_REPORT_DM_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
+    "brackets_dm_reported": (
+        "{by} recorded {set} in **{name}**: {result} Think it is wrong? Ask an organiser: they "
+        "can reset or correct it from the set's card in the tournament thread or on the Brackets "
+        "page.",
+        BRACKETS_REPORT_DM_FIELDS,
+        "the DM each player gets when an organiser's Report decides their set",
+    ),
+    "brackets_dm_report_changed": (
+        "{by} changed {set} in **{name}**: {result} Before that: {was} Think it is wrong? Ask an "
+        "organiser: they can reset or correct it from the set's card in the tournament thread or "
+        "on the Brackets page.",
+        (*BRACKETS_REPORT_DM_FIELDS, "was"),
+        "the DM each player gets when an organiser's Report changes a result they were given",
+    ),
+}
+BRACKETS_WORDS.update(BRACKETS_REPORT_DM_WORDS)
 BRACKETS_DEFAULTS: dict[str, Any] = {
     BRACKETS_CHANNEL: BRACKETS_CHANNEL_ID,
     **{key: default for key, (default, _) in BRACKETS_ENUMS.items()},
@@ -5330,6 +5352,14 @@ KEY_HELP.update(
         BRACKETS_PICTURE_MAX: (
             "the most entrants a bracket picture is drawn for; 64 by default (4-256). Past it the "
             "starter card says so in one line"
+        ),
+        BRACKETS_REPORT_DM: (
+            "whether both players are DM'd when an organiser's Report decides or changes their "
+            "set; on by default. Off tells nobody"
+        ),
+        BRACKETS_ARCHIVE: (
+            "whether a tournament's thread is archived once it is complete and its final cards are "
+            "in; on by default. Reopen opens it again. Off leaves it open"
         ),
         **{key: said for key, (_, _, said) in BRACKETS_WORDS.items()},
     }
@@ -10912,6 +10942,85 @@ TEXT_CHECKS.update(
 )
 
 
+# Member-only ping picking (pings-member-only, 2026-12-03): ships off.
+PINGS_MEMBER_ONLY_KEY = "pings_member_only"
+PINGS_MEMBER_ONLY_SAID_KEY = "pings_member_only_said"
+PINGS_MEMBER_ONLY_ONBOARDING_KEY = "pings_member_only_onboarding_said"
+PINGS_MEMBER_ONLY_UNSET_KEY = "pings_member_only_unset_said"
+PINGS_MEMBER_ONLY_UNMANAGED_KEY = "pings_member_only_unmanaged_said"
+PINGS_MEMBER_ONLY_REPURPOSED_KEY = "pings_member_only_repurposed_said"
+PINGS_MEMBER_ONLY_MARATHON_KEY = "pings_member_only_marathon_said"
+PINGS_MEMBER_ONLY_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
+    PINGS_MEMBER_ONLY_SAID_KEY: (
+        "Ping roles are for members, so nothing was changed. You need the **{role}** role "
+        "first; ask staff how to get it.",
+        ("role",),
+        "what a person without the member role is told, on /pings, when pings_member_only is "
+        "on and they try to turn a ping on or follow a streamer. It takes {role}",
+    ),
+    PINGS_MEMBER_ONLY_ONBOARDING_KEY: (
+        "Members only is on, so Black Bloc keeps the ping roles off Discord's onboarding screen; "
+        "members pick them on /pings.",
+        (),
+        "what the /pings Onboarding card, its Sync now and the Go-live page's onboarding card "
+        "say while pings_member_only is on and Black Bloc keeps the ping roles off Discord's "
+        "onboarding screen",
+    ),
+    PINGS_MEMBER_ONLY_UNSET_KEY: (
+        "Members only is on, but the role audit has no member role set "
+        "(role_audit_member_role_ids), so nobody is refused on /pings yet.",
+        (),
+        "what staff see on /pings while pings_member_only is on and role_audit_member_role_ids "
+        "is blank, so the switch refuses nobody",
+    ),
+    PINGS_MEMBER_ONLY_UNMANAGED_KEY: (
+        "Members only is on, but Black Bloc is not managing onboarding "
+        "(pings_onboarding_managed is off), so any ping-role prompts already on Discord's "
+        "onboarding screen are still there for anybody to pick. Turn pings_onboarding_managed "
+        "on, or take them off in **Server Settings ▸ Onboarding**.",
+        (),
+        "what staff see on /pings and the Go-live page's onboarding card while "
+        "pings_member_only is on and pings_onboarding_managed is off, so Black Bloc leaves "
+        "Discord's onboarding screen exactly as it is",
+    ),
+    PINGS_MEMBER_ONLY_REPURPOSED_KEY: (
+        "Members only is on, but staff have put options of their own on {prompts}, so Black "
+        "Bloc left it on Discord's onboarding screen and the ping roles on it are still there "
+        "for anybody to pick. Take them off it in **Server Settings ▸ Onboarding**.",
+        ("prompts",),
+        "what staff see on /pings, its Sync now and the Go-live page's onboarding card while "
+        "pings_member_only is on and a prompt Black Bloc wrote now carries staff's own options "
+        "beside ping roles, so Black Bloc leaves it on Discord's onboarding screen. It takes "
+        "{prompts}",
+    ),
+    PINGS_MEMBER_ONLY_MARATHON_KEY: (
+        "The Marathon role is for members, so nothing was changed. You need the **{role}** role "
+        "first; ask staff how to get it.",
+        ("role",),
+        "what a person without the member role is told when pings_member_only is on and they "
+        "press the Marathon role button to get the role. It takes {role}",
+    ),
+}
+PINGS_MEMBER_ONLY_DEFAULTS: dict[str, Any] = {
+    PINGS_MEMBER_ONLY_KEY: False,
+    **{key: default for key, (default, _, _) in PINGS_MEMBER_ONLY_WORDS.items()},
+}
+KEY_TYPES[PINGS_MEMBER_ONLY_KEY] = "bool"
+KEY_TYPES.update({key: "text" for key in PINGS_MEMBER_ONLY_WORDS})
+KEY_HELP[PINGS_MEMBER_ONLY_KEY] = (
+    "whether only people with the role audit's member role (role_audit_member_role_ids) may give "
+    "themselves a ping role or the Marathon role. off — the default — changes nothing; on "
+    "refuses anybody the role audit would list on /pings and on the Marathon role button and, "
+    "while pings_onboarding_managed is on, takes Black Bloc's own Events, raid-train and "
+    "streamer prompts off Discord's onboarding screen (with it off, that screen is left exactly "
+    "as it is). Roles already worn stay, and staff can still give anybody a role"
+)
+KEY_HELP.update({key: said for key, (_, _, said) in PINGS_MEMBER_ONLY_WORDS.items()})
+TEXT_CHECKS.update(
+    {key: checked_fields(fields) for key, (_, fields, _) in PINGS_MEMBER_ONLY_WORDS.items()}
+)
+
+
 # Temporary roles (temp-roles-menu, 2026-11-13, request #17): a menu carries one end, and when
 # it comes everyone wearing the menu's roles loses them. Design: docs/info/event-roles-design.md.
 ROLEMENU_END_BUFFER_KEY = "rolemenu_end_buffer_days"
@@ -13672,6 +13781,8 @@ class SettingsStore:
             return OPTOUT_DEFAULTS[key]
         if key in SMALL_FIXES_DEFAULTS:
             return SMALL_FIXES_DEFAULTS[key]
+        if key in PINGS_MEMBER_ONLY_DEFAULTS:
+            return PINGS_MEMBER_ONLY_DEFAULTS[key]
         if key in ROLEMENU_END_DEFAULTS:
             return ROLEMENU_END_DEFAULTS[key]
         if key in ROLEMENU_STAFF_DEFAULTS:

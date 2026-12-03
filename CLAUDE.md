@@ -3,7 +3,7 @@
 Thin on purpose. The living state is in `docs/` — **read `docs/README.md`,
 `docs/TODO.md`, `docs/KNOWN_ISSUES.md` first**, every session (global rule).
 
-- Python 3.12, venv at `.venv`. `pip install -e ".[dev]"`, `pytest`, `python -m black_bloc`.
+- Python 3.12, venv at `.venv`. `pip install -e ".[dev]" -c constraints.txt`, `pytest`, `python -m black_bloc`.
 - ⚠️ **CODE STYLE (owner, 2026-08-26): near-zero comments in code.** Explanations
   live in `docs/info/code-notes.md`, keyed by `path:line`, not in the source. One-line
   docstrings at most. `black_bloc/app.py` is a bare "run button"; `bot.py` is lifecycle

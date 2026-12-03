@@ -33,6 +33,7 @@ class Outcome:
     value: Any = field(default=None)
     changed: tuple[str, ...] = ()
     gone: dict[str, int] = field(default_factory=dict)
+    notice: Any = None
 
 
 def refusal(message: str, code: str, status: int) -> Outcome:
@@ -156,6 +157,18 @@ def capped_placeholder(
     if total > shown:
         return capped.format(shown=shown, total=total)
     return pick
+
+
+def page_count(total: int, size: int) -> int:
+    return max(1, -(-int(total or 0) // size))
+
+
+def wanted_page(page: Any, pages: int) -> int:
+    try:
+        asked = int(page or 1)
+    except (TypeError, ValueError):
+        asked = 1
+    return max(1, min(asked, pages))
 
 
 def option_label(

@@ -2,7 +2,9 @@
 
 > **Audience:** the owner (also away from the machine) and Claude sessions. **Status:** TRACKED
 > (owner, 2026-08-31 — permanently; the purge-vs-keep question is settled, `docs/` stays in git).
-> Secret NAMES only. Last verified: **2026-09-22 21:2x — ONE row added** to *Common failures* (re-posting a live channel's
+> Secret NAMES only. **2026-12-03 — the exit-code table only** (under *From the site*), branch `lockfile`, not merged
+> or deployed when written; the restart policy in it is the 2026-09-18 reading. Nothing else re-checked.
+> Last verified: **2026-09-22 21:2x — ONE row added** to *Common failures* (re-posting a live channel's
 > announcement through the opt-out door), from the conductor's account of the 2026-09-22 GDQ repost; ⚠️ the move was not
 > re-run by this pass and nothing else here was re-measured. Before that, **2026-09-19** — the docs staleness pass after the
 > **TEST_MODE lift**. Re-measured off `main` `ffea17e`, which **IS** the live shape (**v141**,
@@ -107,6 +109,22 @@ itself. **It cannot reach a bot that has already crashed** — that is Fly's own
 so if the site does not answer at all, use the flyctl line above. ⚠️ **NOT yet exercised against
 Fly** (see [`../info/restart-button-design.md`](../info/restart-button-design.md)).
 
+**How the process ends, by exit code** (`black_bloc/errors.py`; the last stderr line says which):
+
+| Code | Means | Fly restarts it? |
+|---|---|---|
+| 0 | Stopped on purpose (Ctrl+C) | No |
+| 1 | Unhandled crash — a traceback | Yes |
+| 2 | `.env` / settings invalid (`EXIT_CONFIG`) — the line names the setting | Yes, and it fails the same way |
+| 3 | Discord refused the token or the privileged intents (`EXIT_LOGIN`) | Yes, and it fails the same way |
+| 4 | The site's *Restart the bot* (`EXIT_RESTART`) | Yes — that is the point |
+| 5 | Discord could not be reached at boot: DNS or network (`EXIT_NETWORK`, added 2026-12-03) — the line carries the connection error | Yes (inferred from the policy, not yet seen on Fly) |
+
+"Restarts" is Fly's machine policy `on-failure` with 10 retries (read off the machine 2026-09-18, not
+re-read since): any non-zero code restarts, 0 does not. Not measured: how long 10 retries last when the boot fails in about a second, so a longer outage may
+use them up and leave the machine stopped — then `<flyctl> machine start 85e744c4d959d8 --app black-bloc`
+once the network is back.
+
 ## Roll back
 Every deploy is a commit in `deploys.log`. To roll back: `git checkout <good commit> -- .` is NOT the way
 (dirty tree); instead `git revert <bad merge> -m 1` (or `git reset --hard <good>` on a throwaway branch),
@@ -190,7 +208,7 @@ You do NOT need `.env` to deploy — secrets live on Fly. You need it only to ru
 ```
 git clone https://github.com/skymitch9/black-bloc.git && cd black-bloc
 winget install --id Fly-io.flyctl        # then, in a NEW terminal: flyctl auth login (browser)
-python -m venv .venv && .venv/Scripts/pip install -e ".[dev]"      # tests fake their own tokens
+python -m venv .venv && .venv/Scripts/pip install -e ".[dev]" -c constraints.txt      # tests fake their own tokens
 node --version                            # for site/mock/check.mjs (Node 20+)
 ```
 Deploy = the block under **Deploy** above (`git pull` first). `docs/` is tracked **permanently**

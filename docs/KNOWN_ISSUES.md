@@ -459,6 +459,8 @@ that word as *still undecided*. Before that —
 
 ## KI-31 — Voice RECEIVE rests on a PRE-RELEASE extension, and it pins the image to Python 3.12 — `ACCEPTED`
 
+> **2026-12-03 — consequence 1 no longer applies to the image, CI or the mirror:** `constraints.txt` pins `discord-ext-voice_recv==0.5.2a179` (branch `lockfile`); the range in `pyproject.toml` is unchanged. Consequence 2 (Python 3.12) stands.
+
 **Symptom.** discord.py sends voice and does not receive it, so meeting minutes needs
 **`discord-ext-voice-recv`**. Measured 2026-09-17 in a throwaway venv: the newest thing PyPI
 will install is **`0.5.2a179`** — an ALPHA. There is no stable release. Two consequences the

@@ -37,7 +37,7 @@ jobs:
           node-version: "20"
 
       - name: Install
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev]" -c constraints.txt
 
       - name: Ruff
         run: ruff check .
@@ -93,7 +93,7 @@ jobs:
       - uses: superfly/flyctl-actions/setup-flyctl@master
 
       - name: Install
-        run: pip install -e .
+        run: pip install -e . -c constraints.txt
 
       - name: The release running now (the rollback target)
         id: before

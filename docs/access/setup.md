@@ -28,7 +28,7 @@
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
+pip install -e ".[dev]" -c constraints.txt
 Copy-Item .env.example .env
 pytest                       # must be green before anything else
 ```

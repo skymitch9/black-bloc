@@ -403,6 +403,31 @@ async def test_a_decision_and_a_reset_from_the_site_tell_both_players(
     assert "W1-1 is final: Ada wins 2–0." in (await told(web))[0][1]["text"]
 
 
+async def test_an_organisers_plain_report_from_the_site_tells_both_players_once(
+    client, sign_in, wf, web, people
+):
+    organiser = as_(client, sign_in, wf, TO)
+    tid = made(organiser, format="single", best_of_finals=3)["id"]
+    organiser.post(f"/api/brackets/{tid}/signups/open", json={})
+    for player in (ADA, BEA):
+        as_(client, sign_in, wf, player).post(f"/api/brackets/{tid}/join", json={})
+    organiser = as_(client, sign_in, wf, TO)
+    organiser.post(f"/api/brackets/{tid}/start", json={})
+    for _ in range(2):
+        done = organiser.post(
+            f"/api/brackets/{tid}/sets/W1-1/report", json={"score_a": 2, "score_b": 1}
+        )
+        assert done.status_code == 200, done.text
+    found = await told(web)
+    assert [(target, details["dm"]) for target, details in found] == [
+        (ADA, "brackets_dm_reported"),
+        (BEA, "brackets_dm_reported"),
+    ]
+    assert found[0][1]["text"].startswith(
+        "Tess recorded W1-1 in **Knuck Up 12**: W1-1 is final: Ada wins 2–1."
+    )
+
+
 async def test_the_list_carries_the_registry_defaults_a_new_tournament_starts_with(
     client, sign_in, wf, web, people
 ):
