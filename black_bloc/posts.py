@@ -220,6 +220,7 @@ DO_NOT_PIN_IT = "Do not pin it"
 ADD_A_BLOCK = "Add a block…"
 BLOCKS_LINE = "Blocks: {names}"
 REMOVE_BLOCK = "Remove {name}"
+REMOVE_A_BLOCK = "Remove a block…"
 BLOCK_OPTION_HELD = "On {title} — one post at a time; adding it here is refused"
 BLOCK_OPTION_FREE = "Rides under this post, in the same message"
 BLOCK_OPTION_SHARED = "Can go on any number of posts"
@@ -1794,6 +1795,7 @@ __all__ = [
     "ADD_A_BLOCK",
     "BLOCKS_LINE",
     "REMOVE_BLOCK",
+    "REMOVE_A_BLOCK",
     "BLOCK_OPTION_HELD",
     "BLOCK_OPTION_FREE",
     "BLOCK_OPTION_SHARED",

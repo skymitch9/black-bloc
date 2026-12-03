@@ -1874,7 +1874,7 @@ Added for the POLLS SHADOW build (branch `polls-shadow`, off `main` `905982b`; �
 not deployed, and nothing in it has met Discord**). What changed underneath every poll row above:
 `poll_mode` is now **off / shadow / on**, a poll is **pinned while it is open**, and the `/poll`
 preview's **Where** dropdown opens on `poll_channel_id` rather than on whatever channel the command
-was run in. Schema **39 → 40** (`polls.shadow_message_id`) — ⚠️ **migrate before deploy**; registry
+was run in. (⚠️ **REVERSED 2026-12-03, branch `small-fixes-1203`:** the dropdown opens on the channel `/poll` was run in again - the owner's 2026-09-18 ask; `poll_channel_id` is only the dashboard form's default. Rows 460 and 461 below describe the old behaviour.) Schema **39 → 40** (`polls.shadow_message_id`) — ⚠️ **migrate before deploy**; registry
 **227 → 229** (`poll_pin`, `poll_shadow_note`) measured on the BRANCH; tests **5998 → 6047**;
 mock *19 pages, 175 routes,
 14 core settings, all keys present* (unchanged — the two new keys are unbounded, so `contract.json`

@@ -639,23 +639,77 @@ async def test_post_to_test_sits_beside_post_it_while_posts_are_on_and_goes_when
     assert rehearse_button(on).style == discord.ButtonStyle.secondary
 
 
+def rows_fit(view):
+    return all(
+        len([c for c in view.children if getattr(c, "row", None) == n]) <= 5 for n in range(5)
+    )
+
+
+def removable(view):
+    return {one.kind for one in view.children if isinstance(one, cog.RemoveBlockButton)}
+
+
+async def test_every_block_on_a_post_can_be_removed_from_discord_however_many_it_has(bot, staff):
+    row = await a_post(bot)
+    await posts.publish_post(bot, bot.guild, row, staff)
+    for count in range(1, len(post_blocks.KINDS) + 1):
+        kind = list(post_blocks.KINDS)[count - 1]
+        await post_blocks.attach(bot.db, row, kind)
+        for mode in ("on", "off"):
+            await bot.store.set(GUILD, posts.MODE_KEY, mode)
+            fresh = await posts.get_post_by_id(bot.db, int(row["id"]))
+            _, card = await cog.build_card(bot, bot.guild, fresh)
+            assert posts.TAKE_IT_DOWN in labels(card)
+            assert rows_fit(card)
+            held = set(list(post_blocks.KINDS)[:count])
+            more = [one for one in card.children if isinstance(one, cog.RemoveBlocksButton)]
+            if more:
+                assert not removable(card), (count, mode)
+                _, sub = await cog.build_blocks(bot, bot.guild, fresh)
+                assert rows_fit(sub) and removable(sub) == held, (count, mode)
+                assert cog.BACK in labels(sub)
+            else:
+                assert removable(card) == held, (count, mode)
+
+
 async def test_post_to_test_takes_one_remove_slot_so_no_row_holds_more_than_five(bot, staff):
     row = await a_post(bot)
-    for kind in list(post_blocks.KINDS)[:4]:
+    for kind in list(post_blocks.KINDS)[:3]:
         await post_blocks.attach(bot.db, row, kind)
 
     _, on = await cog.build_card(bot, bot.guild, row)
     await bot.store.set(GUILD, posts.MODE_KEY, "off")
     _, off = await cog.build_card(bot, bot.guild, row)
 
-    removes_on = [one for one in on.children if isinstance(one, cog.RemoveBlockButton)]
-    removes_off = [one for one in off.children if isinstance(one, cog.RemoveBlockButton)]
-    assert len(removes_on) == cog.REMOVE_CAP - 1 and len(removes_off) == cog.REMOVE_CAP
-    for view in (on, off):
-        assert all(
-            len([c for c in view.children if getattr(c, "row", None) == n]) <= 5
-            for n in range(5)
-        )
+    assert posts.REMOVE_A_BLOCK in labels(on) and not removable(on)
+    assert posts.REMOVE_A_BLOCK not in labels(off) and len(removable(off)) == 3
+    assert rows_fit(on) and rows_fit(off)
+
+
+async def test_remove_a_block_opens_the_blocks_card_and_a_remove_there_goes_back(bot, staff):
+    row = await a_post(bot)
+    for kind in list(post_blocks.KINDS)[:4]:
+        await post_blocks.attach(bot.db, row, kind)
+    _, card = await cog.build_card(bot, bot.guild, row)
+    more = next(one for one in card.children if isinstance(one, cog.RemoveBlocksButton))
+    interaction = FakeInteraction(bot, staff)
+
+    await more.callback(interaction)
+
+    sub = interaction.card["view"]
+    assert removable(sub) == set(list(post_blocks.KINDS)[:4])
+    last = next(
+        one
+        for one in sub.children
+        if isinstance(one, cog.RemoveBlockButton) and one.kind == list(post_blocks.KINDS)[3]
+    )
+    pressed = FakeInteraction(bot, staff)
+    await last.callback(pressed)
+
+    assert await post_blocks.kinds_on(bot.db, int(row["id"])) == list(post_blocks.KINDS)[:3]
+    back = pressed.card["view"]
+    assert any(isinstance(one, cog.ChannelPick) for one in back.children)
+    assert posts.REMOVE_A_BLOCK in labels(back)
 
 
 async def test_the_card_button_sends_a_test_copy_and_the_card_says_one_is_up(bot, staff):

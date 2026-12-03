@@ -154,7 +154,9 @@ The payload's post rows already carry `posted_where`; add `test_copy: bool` (a `
     `take_down_post` needed nothing; true for an ordinary post, not for a sticky's.)
 11. **Card layout: Post to test is on row 1 and takes one Remove slot** (`REMOVE_CAP` stays 3; the card draws
     `REMOVE_CAP - 1` removes while Post to test shows, and 3 in shadow where it is hidden). Row 1 holds at most
-    Versions, Back, Post to test and two removes = 5. The third block is still removable from the site.
+    Versions, Back, Post to test and two removes = 5. ~~The third block is still removable from the site.~~ ⚠️ **Since
+    2026-12-03 (`small-fixes-1203`):** when the post's blocks are more than the slots left, the slots hold ONE
+    **Remove a block…** button instead, opening a card with a **Remove** for every block.
 12. **Card line and drawer line.** The card gains `posts.TEST_COPY_LINE` (*"A test copy is in #post-test."*) when a
     test copy is up and posts are on. The drawer's posted line appends the same sentence (*"Posted in #welcome. It is
     pinned. A test copy is in #post-test."* — the design's ` · ` form read badly after the pin sentence), or reads
