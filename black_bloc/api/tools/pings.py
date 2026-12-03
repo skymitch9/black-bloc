@@ -166,6 +166,15 @@ def onboarding_card(
     }
 
 
+def member_only_said(bot: Any, guild: Any) -> list[str]:
+    """The switch's stored sentences for this card, so the page never keeps its own copy."""
+    said = members.staff_lines(bot, guild.id)
+    shown = onboarding.managed(bot, guild.id) and onboarding.is_community(guild)
+    if members.switched_on(bot, guild.id) and shown:
+        said.insert(0, members.onboarding_line(bot, guild.id))
+    return said
+
+
 def wanted_role(guild: Any, given: Any) -> Any:
     if given in (None, ""):
         return None
@@ -426,7 +435,7 @@ def build_router(bot: Any) -> APIRouter:
             managed=onboarding.managed(bot, guild.id),
             last=await onboarding.last_sync(bot, guild.id),
             member_only=members.switched_on(bot, guild.id),
-            member_only_said=members.staff_lines(bot, guild.id),
+            member_only_said=member_only_said(bot, guild),
         )
 
     @router.post("/onboarding/sync")

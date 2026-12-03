@@ -10900,8 +10900,9 @@ PINGS_MEMBER_ONLY_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
         "Members only is on, so Black Bloc keeps the ping roles off Discord's onboarding screen; "
         "members pick them on /pings.",
         (),
-        "what the /pings Onboarding card and its Sync now say while pings_member_only is on and "
-        "Black Bloc keeps the ping roles off Discord's onboarding screen",
+        "what the /pings Onboarding card, its Sync now and the Go-live page's onboarding card "
+        "say while pings_member_only is on and Black Bloc keeps the ping roles off Discord's "
+        "onboarding screen",
     ),
     PINGS_MEMBER_ONLY_UNSET_KEY: (
         "Members only is on, but the role audit has no member role set "

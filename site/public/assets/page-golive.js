@@ -153,8 +153,6 @@ const ONBOARDING_NO_COMMUNITY = 'This server is not a Community server, so Disco
   + 'members opt in from /pings.';
 const ONBOARDING_OFF = 'The bot is not managing onboarding. pings_onboarding_managed above turns it on.';
 const ONBOARDING_NEVER = 'Not written yet.';
-const ONBOARDING_MEMBER_ONLY = 'Members only is on, so the bot keeps the ping roles off the '
-  + 'onboarding screen; members pick them on /pings. pings_member_only turns it off.';
 const ONBOARDING_NOTHING = 'Nothing to put on the screen yet — set up the Events role or the '
   + 'raid-train role first.';
 
@@ -1373,7 +1371,7 @@ function onboardingLines(found) {
   if (!found.managed) lines.push(ONBOARDING_OFF);
   if (!found.community) lines.push(ONBOARDING_NO_COMMUNITY);
   if (lines.length) return [...lines, ...said];
-  if (found.member_only) return [ONBOARDING_MEMBER_ONLY, ...said];
+  if (found.member_only) return said;
   if (!(found.prompts || []).length) return [ONBOARDING_NOTHING];
   for (const prompt of found.prompts) {
     lines.push(`${prompt.title} — ${(prompt.options || []).join(', ') || 'nothing yet'}`);

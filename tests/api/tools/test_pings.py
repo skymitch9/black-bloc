@@ -430,6 +430,33 @@ async def test_the_onboarding_card_warns_when_members_only_cannot_touch_the_scre
     assert any("pings_onboarding_managed is off" in one for one in found["member_only_said"])
 
 
+async def test_the_onboarding_card_carries_the_stored_sentence_and_a_staff_edit_of_it(
+    client, sign_in, on, wf
+):
+    from black_bloc.settings_store import PINGS_MEMBER_ONLY_DEFAULTS
+
+    sign_in(client)
+    on.get_guild(wf.GUILD_ID).features = ["COMMUNITY"]
+    await on.store.set(wf.GUILD_ID, "pings_member_only", True)
+    shipped = client.get("/api/pings/onboarding").json()["member_only_said"]
+
+    await on.store.set(wf.GUILD_ID, "pings_member_only_onboarding_said", "Members pick on /pings.")
+    edited = client.get("/api/pings/onboarding").json()["member_only_said"]
+
+    assert shipped[0] == PINGS_MEMBER_ONLY_DEFAULTS["pings_member_only_onboarding_said"]
+    assert edited[0] == "Members pick on /pings."
+
+
+def test_the_go_live_page_keeps_no_copy_of_a_members_only_sentence():
+    from pathlib import Path
+
+    page = (Path(__file__).parents[3] / "site/public/assets/page-golive.js").read_text("utf-8")
+
+    assert "ONBOARDING_MEMBER_ONLY" not in page
+    assert "keeps the ping roles off" not in page
+    assert "member_only_said" in page
+
+
 # --- a channel's ping role through the routes (info/spotlight-pings-design.md §C) -------------
 
 
