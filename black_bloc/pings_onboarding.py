@@ -301,7 +301,7 @@ async def reconcile(
     return result
 
 
-def refusals(bot: Any) -> dict[int, tuple[str, bool]]:
+def refusals(bot: Any) -> dict[int, tuple[str, bool, bool]]:
     found = getattr(bot, REFUSALS_ATTR, None)
     if found is None:
         found = {}
@@ -431,9 +431,10 @@ async def _refused(
     why = f"{type(exc).__name__}: {exc}"
     said = (REFUSED_EMPTY if empty else REFUSED).format(why=why[:200])
     seen = refusals(bot)
-    if seen.get(int(guild.id)) == (why, empty) and not asked:
+    mark = (why, empty, members.switched_on(bot, guild.id))
+    if seen.get(int(guild.id)) == mark and not asked:
         return Result(False, REFUSED_REASON, said)
-    seen[int(guild.id)] = (why, empty)
+    seen[int(guild.id)] = mark
     log.warning("pings: Discord refused the onboarding write — %s", why)
     await log_action(
         bot,

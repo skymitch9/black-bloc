@@ -608,6 +608,24 @@ async def test_with_the_switch_off_the_first_refusal_reads_exactly_as_before(bot
     assert "empty" not in await details(bot.db, "pings.onboarding_failed")
 
 
+async def test_flipping_members_only_on_under_a_standing_refusal_says_it_once_more(bot, streamer):
+    await a_synced_screen(bot, streamer)
+    bot.guild.refuse = RuntimeError("Missing Permissions")
+    await bot.store.set(GUILD, pings.ONBOARDING_TITLE_KEY, "Pings?")
+    await onboarding.reconcile(bot, bot.guild)
+    await onboarding.reconcile(bot, bot.guild)
+    rows, messages = await failed_rows(bot.db), len(bot.guild.channel.messages)
+
+    await bot.store.set(GUILD, "pings_member_only", True)
+    flipped = await onboarding.reconcile(bot, bot.guild)
+    await onboarding.reconcile(bot, bot.guild)
+    await onboarding.reconcile(bot, bot.guild)
+
+    assert rows == 1 and flipped.reason == onboarding.REFUSED_REASON
+    assert await failed_rows(bot.db) == rows + 1
+    assert len(bot.guild.channel.messages) == messages + 1
+
+
 # --- a prompt is Black Bloc's because Black Bloc wrote it ----------------------------------------
 
 
