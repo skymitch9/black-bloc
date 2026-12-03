@@ -4400,7 +4400,7 @@ const BLOCK_KINDS = [
     name_key: 'posts_block_marathonrole_name',
     name_default: 'Marathon role',
     exclusive: false,
-    keys: ['marathon_block_title', 'marathon_block_text', 'marathon_block_label', 'marathon_block_added_said', 'marathon_block_removed_said', 'marathon_block_unset_said', 'marathon_role_id'],
+    keys: ['marathon_block_title', 'marathon_block_text', 'marathon_block_label', 'marathon_block_added_said', 'marathon_block_removed_said', 'marathon_block_unset_said', 'marathon_role_id', 'pings_member_only_marathon_said'],
   },
   {
     kind: 'pingsfollow',
