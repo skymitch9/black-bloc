@@ -137,7 +137,9 @@ holds its ten.
   previews are syntax- and contract-checked only.
 - A post carrying all four at once was tested in fakes (four cards, four buttons, one message, each stamp written);
   Discord's own rendering of that merged view was not seen. The `/posts` card still offers at most `REMOVE_CAP` (3)
-  **Remove** buttons (pre-existing); a post with more blocks than that removes the rest from the site.
+  **Remove** buttons (pre-existing); a post with more blocks than that removes the rest from the site. ⚠️ **Fixed
+  2026-12-03 (`small-fixes-1203`):** when the blocks do not all fit, the card shows one **Remove a block…** button that
+  opens a card with a **Remove** for every block and **Back**.
 - Whether the unsafe set matches every role the owner would call "staff": it is discord.py 2.7.1's
   `Permissions.elevated()` (kick, ban, administrator, manage channels / guild / messages / roles / webhooks /
   expressions / threads, moderate members) plus `mention_everyone`. A role holding only e.g. `view_audit_log` or

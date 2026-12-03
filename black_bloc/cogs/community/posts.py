@@ -46,6 +46,7 @@ from ...posts import (
     PLAIN,
     POST_TO_TEST,
     POSTS_OFF,
+    REMOVE_A_BLOCK,
     REMOVE_BLOCK,
     SITE_BUTTON,
     STYLES,
@@ -214,11 +215,14 @@ async def build_card(bot: Any, guild: Any, row: Any) -> tuple[discord.Embed, Pos
     if mode != OFF:
         view.add_item(RehearseButton(slug))
         removes -= 1
-    for kind in mine[:removes]:
-        if kind in BLOCK_KINDS:
+    known = [kind for kind in mine if kind in BLOCK_KINDS]
+    if len(known) <= removes:
+        for kind in known:
             view.add_item(
                 RemoveBlockButton(slug, kind, name_of(bot.store, guild.id, BLOCK_KINDS[kind]))
             )
+    else:
+        view.add_item(RemoveBlocksButton(slug))
     view.add_item(ChannelPick(slug))
     view.add_item(StylePick(slug, str(row_value(row, "style", PLAIN))))
     offered = [kind for kind in BLOCK_KINDS if kind not in mine]
@@ -292,6 +296,42 @@ async def render_versions(
         await interaction.followup.send(
             said, ephemeral=True, allowed_mentions=discord.AllowedMentions.none()
         )
+
+
+async def build_blocks(bot: Any, guild: Any, row: Any) -> tuple[discord.Embed, PostsView] | None:
+    mine, _ = await block_state(bot, guild, row)
+    known = [kind for kind in mine if kind in BLOCK_KINDS]
+    if not known:
+        return None
+    names = [name_of(bot.store, guild.id, BLOCK_KINDS[kind]) for kind in known]
+    embed = discord.Embed(
+        title=row["title"], description=BLOCKS_LINE.format(names=", ".join(names))
+    )
+    slug = str(row["slug"])
+    view = PostsView(panel_minutes(bot.store, guild.id))
+    for at, (kind, name) in enumerate(zip(known, names, strict=True)):
+        view.add_item(RemoveBlockButton(slug, kind, name, row=at // 5))
+    view.add_item(CardButton(slug, row=(len(known) - 1) // 5 + 1))
+    return embed, view
+
+
+async def render_blocks(
+    interaction: discord.Interaction, slug: str, previous: Any = None
+) -> None:
+    bot = interaction.client
+    row = await get_post(bot.db, interaction.guild.id, slug)
+    if row is None:
+        await render_panel(interaction, previous)
+        return
+    built = await build_blocks(bot, interaction.guild, row)
+    if built is None:
+        await render_card(interaction, slug, previous)
+        return
+    embed, view = built
+    retire(previous)
+    view.message = await interaction.edit_original_response(
+        embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none()
+    )
 
 
 async def use_version(
@@ -509,11 +549,11 @@ class PinButton(discord.ui.Button):
 
 
 class RemoveBlockButton(discord.ui.Button):
-    def __init__(self, slug: str, kind: str, name: str) -> None:
+    def __init__(self, slug: str, kind: str, name: str, row: int = 1) -> None:
         super().__init__(
             label=REMOVE_BLOCK.format(name=name)[:80],
             style=discord.ButtonStyle.secondary,
-            row=1,
+            row=row,
         )
         self.slug = slug
         self.kind = kind
@@ -522,6 +562,17 @@ class RemoveBlockButton(discord.ui.Button):
         if not await still_staff(interaction):
             return
         await run_move(interaction, self.slug, remove_block, self.view, kind=self.kind)
+
+
+class RemoveBlocksButton(discord.ui.Button):
+    def __init__(self, slug: str) -> None:
+        super().__init__(label=REMOVE_A_BLOCK, style=discord.ButtonStyle.secondary, row=1)
+        self.slug = slug
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        if not await opened(interaction):
+            return
+        await render_blocks(interaction, self.slug, self.view)
 
 
 class BlockPick(discord.ui.Select):
@@ -565,8 +616,8 @@ class VersionsButton(discord.ui.Button):
 
 
 class CardButton(discord.ui.Button):
-    def __init__(self, slug: str) -> None:
-        super().__init__(label=BACK, style=discord.ButtonStyle.secondary, row=1)
+    def __init__(self, slug: str, row: int = 1) -> None:
+        super().__init__(label=BACK, style=discord.ButtonStyle.secondary, row=row)
         self.slug = slug
 
     async def callback(self, interaction: discord.Interaction) -> None:
@@ -929,6 +980,7 @@ __all__ = [
     "PinButton",
     "BlockPick",
     "RemoveBlockButton",
+    "RemoveBlocksButton",
     "PostPick",
     "Posts",
     "PostsView",
