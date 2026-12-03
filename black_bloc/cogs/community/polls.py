@@ -44,7 +44,6 @@ from ...polls import (
     BUTTONS_UP_TO,
     CADENCES,
     CANCELLED,
-    CHANNEL_KEY,
     CLOSED,
     COLOURS,
     CREATOR_MAY_END_KEY,
@@ -2721,7 +2720,7 @@ class CreateButton(discord.ui.Button):
             await answer(interaction, NOT_A_CREATOR)
             return
         draft = PollDraft(
-            channel_id=bot.store.get(guild.id, CHANNEL_KEY) or interaction.channel_id,
+            channel_id=interaction.channel_id,
             thread=bool(bot.store.get(guild.id, "poll_auto_thread")),
         )
         await interaction.response.send_modal(NewPollModal(draft, self.view))

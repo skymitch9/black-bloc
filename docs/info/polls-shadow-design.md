@@ -51,10 +51,10 @@ logs channel with a message saying because it's in shadow mode."*
 
 ## C. A channel per poll — the Discord draft catches up with the site
 
-The `/poll` draft gains a **Where** select (`ChannelSelect`, text channels, default = `poll_channel_id`, one row,
+The `/poll` draft gains a **Where** select (`ChannelSelect`, text channels, ~~default = `poll_channel_id`~~ **default = the channel `/poll` was run in** — reversed 2026-12-03 on branch `small-fixes-1203` by the owner's 2026-09-18 order, *"for polls, I want them to be post in the channel you do /poll in by defualt and have the option to select a different channel in the poll set up"*; with `poll_channel_id` pointing at `#announcements` every `/poll` had opened there. One row,
 only when `poll_who_can_create` lets the actor create). ⚠️ **Half of this already existed** — see the corrected
 row in *What exists today* and `## Deviations` 5. The chosen id goes into `polls.channel_id` as the site's
-form already does. The settings sub-panel's `poll_channel_id` select stays as the DEFAULT.
+form already does. ~~The settings sub-panel's `poll_channel_id` select stays as the DEFAULT.~~ `poll_channel_id` is the default of the dashboard's create form (and `POST /api/polls`) ONLY; the Discord draft never reads it (2026-12-03, same reversal).
 
 ## D. Pinned while open
 
@@ -132,7 +132,9 @@ shadow); `docs/access/sweeps.md` rows `PS2-a…`; `docs/info/architecture.md` sc
    Discord `/poll` draft has no channel pick"*. It has had one since the polls-panel wave:
    `DraftChannelSelect`, a text-channel `ChannelSelect` on row 1 of `PreviewView`, writing
    `draft.channel_id`. What §C actually asked for that was MISSING, and what was built: the draft
-   now opens on **`poll_channel_id`** (it opened on whatever channel `/poll` was run in), the select
+   ~~now opens on **`poll_channel_id`** (it opened on whatever channel `/poll` was run in)~~ — ⚠️ **reversed
+   2026-12-03 (`small-fixes-1203`, owner's order of 2026-09-18): the draft opens on the channel `/poll`
+   was run in again, and `poll_channel_id` is the dashboard's default only** — the select
    carries `default_values` so it SHOWS that channel rather than an empty placeholder, and it is
    rendered **only when `poll_who_can_create` lets the actor create**. Nothing else about the select
    changed.

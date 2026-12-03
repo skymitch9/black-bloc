@@ -2912,7 +2912,7 @@ async def test_nothing_is_pinned_when_the_setting_says_not_to(cog, bot, lead, db
     assert await action_kinds(db) == ["poll.created", "poll.opened"]
 
 
-async def test_the_draft_opens_on_the_servers_poll_channel_not_wherever_it_was_run(
+async def test_the_draft_opens_where_poll_was_run_even_with_a_dashboard_poll_channel_set(
     cog, bot, lead
 ):
     await bot.store.set(GUILD, "poll_channel_id", OTHER_CHANNEL)
@@ -2920,7 +2920,7 @@ async def test_the_draft_opens_on_the_servers_poll_channel_not_wherever_it_was_r
 
     pressed = await click(bot, lead, find_item(panel_view(panel), "Create"))
 
-    assert pressed.response.modals[0].draft.channel_id == OTHER_CHANNEL
+    assert pressed.response.modals[0].draft.channel_id == TEST_CHANNEL
 
 
 async def test_with_no_poll_channel_the_draft_still_opens_where_it_was_run(cog, bot, lead):
