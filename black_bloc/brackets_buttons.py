@@ -346,16 +346,7 @@ class ReportModal(SetForm):
             outcome = await sets_.report(
                 bot, guild, interaction.user, self.seat.row["id"], self.seat.match.key, a, b
             )
-            if outcome.ok and self.seat.side is None:
-                await told_players(
-                    bot,
-                    guild,
-                    self.seat,
-                    "brackets_dm_decided",
-                    "",
-                    actor=interaction.user,
-                    result=outcome.message,
-                )
+            await thread_.tell_report(bot, guild, outcome, interaction.user)
         await self.landed(interaction, outcome, cards.REPORT)
 
 

@@ -33,6 +33,7 @@ class Outcome:
     value: Any = field(default=None)
     changed: tuple[str, ...] = ()
     gone: dict[str, int] = field(default_factory=dict)
+    notice: Any = None
 
 
 def refusal(message: str, code: str, status: int) -> Outcome:

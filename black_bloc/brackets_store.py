@@ -417,6 +417,23 @@ async def set_card(
     await db.conn.commit()
 
 
+async def told(db: Any, tournament_id: int, key: str) -> str | None:
+    cur = await db.conn.execute(
+        "SELECT told FROM tournament_sets WHERE tournament_id = ? AND key = ?",
+        (tournament_id, key),
+    )
+    found = await cur.fetchone()
+    return found["told"] if found is not None else None
+
+
+async def set_told(db: Any, tournament_id: int, key: str, value: str | None) -> None:
+    await db.conn.execute(
+        "UPDATE tournament_sets SET told = ? WHERE tournament_id = ? AND key = ?",
+        (value, tournament_id, key),
+    )
+    await db.conn.commit()
+
+
 async def ballots(db: Any, tournament_id: int) -> dict[str, dict[str, Any]]:
     """Each set's vote: when it opened, when it closes, when it closed, and the counts."""
     cur = await db.conn.execute(

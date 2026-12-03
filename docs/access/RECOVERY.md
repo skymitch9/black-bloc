@@ -146,7 +146,7 @@ a convenience.
    the 1Password vault **`Black Bloc`**. Re-mint `DISCORD_TOKEN` in the portal
    (`setup.md` §2) if the old one is lost.
 3. Restore the DB file if one exists (`%USERPROFILE%\black-bloc-backups\`, newest);
-   otherwise start clean — the bot creates the current schema on first run (**112** on 2026-12-03; the 2026-12-03 drill opened a restored copy at 112 with no migration needed). A backup file is in WAL mode: from a read-only folder open it with `immutable=1` or copy it somewhere writable first - a plain read-only open fails with *unable to open database file*.
+   otherwise start clean — the bot creates the current schema on first run (**113** since v287, 2026-12-03 - an older image still boots on a newer file: there is no version check, the number is only re-stamped; 112 when the drill ran; the 2026-12-03 drill opened a restored copy at 112 with no migration needed). A backup file is in WAL mode: from a read-only folder open it with `immutable=1` or copy it somewhere writable first - a plain read-only open fails with *unable to open database file*.
 4. Local: `pip install -e ".[dev]" -c constraints.txt`, then `python -m black_bloc`. Hosted: `deploy.md`
    from "First launch" — which recreates the app, the volume and the `[http_service]` block from `fly.toml`.
    The image is rebuilt from the `Dockerfile`, which installs the exact versions in the tracked lock file

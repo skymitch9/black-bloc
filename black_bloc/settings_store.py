@@ -4252,6 +4252,8 @@ BRACKETS_LEADERBOARD_ROWS = "brackets_leaderboard_rows"
 BRACKETS_PICKS_DEFAULT = "brackets_picks_default"
 BRACKETS_PICTURE = "brackets_picture"
 BRACKETS_PICTURE_MAX = "brackets_picture_max_entrants"
+BRACKETS_REPORT_DM = "brackets_report_dm"
+BRACKETS_ARCHIVE = "brackets_archive_on_complete"
 BRACKETS_NUMBERS: dict[str, tuple[int | None, int, int]] = {
     BRACKETS_CONFIRM_MINUTES: (12, 1, 1440),
     BRACKETS_CHECK_IN_MINUTES: (30, 5, 1440),
@@ -4288,6 +4290,8 @@ BRACKETS_BOOLS: dict[str, bool] = {
     BRACKETS_PICK_TIEBREAK: False,
     BRACKETS_PICKS_DEFAULT: True,
     BRACKETS_PICTURE: True,
+    BRACKETS_REPORT_DM: True,
+    BRACKETS_ARCHIVE: True,
 }
 BRACKETS_NAMED = ("name",)
 BRACKETS_SET = ("set",)
@@ -5157,6 +5161,24 @@ BRACKETS_PICTURE_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
     ),
 }
 BRACKETS_WORDS.update(BRACKETS_PICTURE_WORDS)
+BRACKETS_REPORT_DM_FIELDS = ("by", "set", "name", "result")
+BRACKETS_REPORT_DM_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
+    "brackets_dm_reported": (
+        "{by} recorded {set} in **{name}**: {result} Think it is wrong? Ask an organiser: they "
+        "can reset or correct it from the set's card in the tournament thread or on the Brackets "
+        "page.",
+        BRACKETS_REPORT_DM_FIELDS,
+        "the DM each player gets when an organiser's Report decides their set",
+    ),
+    "brackets_dm_report_changed": (
+        "{by} changed {set} in **{name}**: {result} Before that: {was} Think it is wrong? Ask an "
+        "organiser: they can reset or correct it from the set's card in the tournament thread or "
+        "on the Brackets page.",
+        (*BRACKETS_REPORT_DM_FIELDS, "was"),
+        "the DM each player gets when an organiser's Report changes a result they were given",
+    ),
+}
+BRACKETS_WORDS.update(BRACKETS_REPORT_DM_WORDS)
 BRACKETS_DEFAULTS: dict[str, Any] = {
     BRACKETS_CHANNEL: BRACKETS_CHANNEL_ID,
     **{key: default for key, (default, _) in BRACKETS_ENUMS.items()},
@@ -5330,6 +5352,14 @@ KEY_HELP.update(
         BRACKETS_PICTURE_MAX: (
             "the most entrants a bracket picture is drawn for; 64 by default (4-256). Past it the "
             "starter card says so in one line"
+        ),
+        BRACKETS_REPORT_DM: (
+            "whether both players are DM'd when an organiser's Report decides or changes their "
+            "set; on by default. Off tells nobody"
+        ),
+        BRACKETS_ARCHIVE: (
+            "whether a tournament's thread is archived once it is complete and its final cards are "
+            "in; on by default. Reopen opens it again. Off leaves it open"
         ),
         **{key: said for key, (_, _, said) in BRACKETS_WORDS.items()},
     }

@@ -25,7 +25,12 @@ from .brackets_moves import OFF, ON, SHADOW, Stop, answered, loaded, mode_of
 from .brackets_moves import note as move_note
 from .logkinds import VIA_DISCORD
 from .panels import Outcome, refusal
-from .settings_store import BRACKETS_CHANNEL, BRACKETS_PING_ROLE, BRACKETS_VOTES_VISIBLE
+from .settings_store import (
+    BRACKETS_ARCHIVE,
+    BRACKETS_CHANNEL,
+    BRACKETS_PING_ROLE,
+    BRACKETS_VOTES_VISIBLE,
+)
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +53,8 @@ START = "start"
 MOVE = "move_home"
 EVERY_CARD = ("complete", "reopen", "cancel", "restore", MOVE, "advance", "unadvance")
 NO_HOME = "no rehearsal home or log channel"
+ARCHIVE = "archive"
+NOT_HERE = "test mode keeps the bot out of that thread"
 NO_CHANNEL = "brackets_channel_id is blank"
 CANNOT_SEE = "the bot lacks permission to see thread {id}"
 UNREACHABLE = "Discord could not be reached to read thread {id}"
@@ -181,7 +188,7 @@ async def find_thread(bot: Any, guild: Any, thread_id: Any) -> tuple[Any, bool, 
             return (None, False, UNREACHABLE.format(id=thread_id), reason_of(exc))
     if getattr(found, "archived", False):
         try:
-            await found.edit(archived=False)
+            found = await found.edit(archived=False) or found
         except Exception as exc:
             log.warning("brackets: could not reopen thread %s — %s", thread_id, reason_of(exc))
     return (found, False, "", "")
@@ -643,6 +650,38 @@ async def sync(
             if not wanted and not redo and not due:
                 continue
             await sync_card(bot, guild, row, thread, match, people, mine, budget, repost=redo)
+        await put_away(bot, guild, row, thread)
+
+
+def may_archive(bot: Any, thread: Any) -> bool:
+    """The guard cannot see a thread edit, so the answer is the place."""
+    guard = getattr(bot, "guard", None)
+    if guard is None or not hasattr(guard, "allows_channel"):
+        return True
+    parent = getattr(thread, "parent_id", None) or getattr(getattr(thread, "parent", None), "id", 0)
+    return guard.allows_channel(thread) or guard.allows_channel(parent)
+
+
+async def put_away(bot: Any, guild: Any, row: Any, thread: Any) -> None:
+    """A complete tournament's thread is archived, never locked, once its final cards are in."""
+    if row["state"] != store_.COMPLETE or not bot.store.get(guild.id, BRACKETS_ARCHIVE):
+        return
+    held = (int(row["id"]), STARTER)
+    if held in stale(bot) or held in missing(bot):
+        return
+    if not may_archive(bot, thread):
+        if told_once(bot, row, ARCHIVE, NOT_HERE):
+            await note(bot, guild, "brackets.would_archive", row, thread=int(thread.id))
+        return
+    try:
+        await thread.edit(archived=True, reason=REASON.format(id=row["id"]))
+    except Exception as exc:
+        why = reason_of(exc)
+        if not told_once(bot, row, ARCHIVE, why):
+            log.debug("brackets: thread %s still not archived — %s", thread.id, why)
+            return
+        log.warning("brackets: could not archive thread %s — %s", thread.id, why)
+        await note(bot, guild, "brackets.archive_failed", row, thread=int(thread.id), reason=why)
 
 
 async def follow(
@@ -849,6 +888,17 @@ async def tell(
         log.exception("brackets: the DM to %s was not recorded", wanted)
 
 
+async def tell_report(bot: Any, guild: Any, outcome: Any, actor: Any) -> None:
+    """The players of a set an organiser's Report decided, each told once per decision."""
+    notice = getattr(outcome, "notice", None)
+    if not getattr(outcome, "ok", False) or not notice:
+        return
+    row = await fresh(bot, guild, outcome.value)
+    fields = {name: value for name, value in notice.items() if name not in ("dm", "users")}
+    for user_id in notice["users"]:
+        await tell(bot, guild, row, user_id, notice["dm"], actor=actor, **fields)
+
+
 __all__ = [
     "MOVE",
     "OFF",
@@ -868,4 +918,5 @@ __all__ = [
     "sweep",
     "sync",
     "tell",
+    "tell_report",
 ]
