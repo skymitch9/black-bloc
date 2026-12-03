@@ -11493,3 +11493,11 @@ Design: [`event-roles-design.md`](event-roles-design.md) §8 and §8.9 (every de
 | `black_bloc/cogs/content/pings.py` `capped_words` | A capped *Follow a streamer…* select tells a member the rest are on Discord's onboarding screen; while the switch is on that screen holds none of them, so it says only `25 of N`. Members past the first 25 then have no door to them (owner decision, not built). |
 | `black_bloc/api/tools/pings.py:421` `member_only` | The onboarding card carries the switch so the Go-live page (`page-golive.js:1375`) says the prompts are kept off rather than "Nothing to put on the screen yet", which would send staff to set up roles that already exist (checklist 48). |
 | `black_bloc/settings_store.py:10886` | One localized block (`PINGS_MEMBER_ONLY_*`) and one line in `default()`. The keys are `pings_*`, so they land in the Go-live page's Ping roles drawer and in the contract's `settings.help` block automatically. |
+
+
+## Member-only ping picking, part 2 — what had to be right before the switch goes on (branch `pings-member-only-2`, off `main` `8a7a84fc`; keyed by LINE at that branch)
+
+| Where | Why |
+|---|---|
+| `tests/cogs/community/test_role_menus.py` `test_a_posted_menu_carrying_a_ping_role_hands_a_guest_nothing_under_members_only` | Item 1 of the pre-switch review was **not needed**: member self-pick on role menus is retired, so `RoleMenuSelect.callback` and the `RetiredMenuPick` dynamic item (what a stale posted menu reaches after a restart) both answer `rolemenu_picking_retired_said` and edit nobody. `ask_staff` / `give_up` have no caller. Every remaining `change_roles` with a non-empty add set is a staff move (approve, `grant_role`, `give_event_role`, the waiting flow's revert behind `staff_here`). The test pins it with the switch on, a guest and the Events role on the menu; it passes on the code as it was. |
+| `black_bloc/pings.py:1501` `start_own_fan_role` | The fifth self-pick door. The gate sits after the `is_on` check and BEFORE `ensure_fan_role`, so a guest pressing a stale **Start my own ping role** never makes a server role. `panel_buttons` (`:1230`) drops the button for a guest, like the *Turn … on* buttons. NOT gated: `maybe_auto_create` (`pings_fan_role_creation = auto` makes a role the moment Twitch is linked); that is not a member picking anything. |
