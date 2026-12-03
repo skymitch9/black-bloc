@@ -340,6 +340,8 @@ answer every command twice. Pause Fly first: `flyctl machine stop 85e744c4d959d8
 
 ## Changing a pinned version — `constraints.txt` (2026-12-03)
 
+**The rule a bump must end on:** every line `pip freeze --all` prints in the runtime image, except `black-bloc` and `pip`, is in `constraints.txt` at the same version; run the same freeze in the mirror image (`docker run --rm black-bloc-ci:<tag> python -m pip freeze --all`) for the dev lines. The lock was taken from the live machine on 2026-12-03 after v284 (45 runtime packages).
+
 `pyproject.toml` says which versions the code is compatible with (ranges); `constraints.txt` says which ones
 are INSTALLED (exact `==` pins, 60 lines). The `Dockerfile` installs with `-c constraints.txt` on a base image
 pinned by digest; `ci.yml`, `deploy.yml`'s gate and `Dockerfile.ci` (the CI mirror) install
