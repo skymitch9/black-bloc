@@ -7917,6 +7917,8 @@ MARATHON_PEOPLE_BUTTON_TWITCH_KEY = "marathon_people_button_twitch"
 MARATHON_PEOPLE_BUTTON_BACK_KEY = "marathon_people_button_back"
 MARATHON_PEOPLE_BUTTON_BAF_NAME_KEY = "marathon_people_button_baf_name"
 MARATHON_PEOPLE_BUTTON_UNBAF_NAME_KEY = "marathon_people_button_unbaf_name"
+MARATHON_PEOPLE_BAF_NAME_CONFIRM_KEY = "marathon_people_baf_name_confirm"
+MARATHON_PEOPLE_BUTTON_BAF_NAME_YES_KEY = "marathon_people_button_baf_name_yes"
 MARATHON_ANNOUNCE_STATE_LINE_KEY = "marathon_announce_state_line"
 MARATHON_ANNOUNCE_STATE_YES_KEY = "marathon_announce_state_yes"
 MARATHON_ANNOUNCE_STATE_NO_KEY = "marathon_announce_state_no"
@@ -9508,6 +9510,19 @@ MARATHON_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
         (),
         "the People view's button that takes back a schedule name counted as BaF with no member; "
         "it is there only while the name is counted that way",
+    ),
+    MARATHON_PEOPLE_BAF_NAME_CONFIRM_KEY: (
+        "Count **{runner}** as BaF? That is {runs} runs on {marathons} marathons ahead, each "
+        "posted as a member's run is.",
+        ("runner", "runs", "marathons"),
+        "the question before a schedule name counts as BaF with no member, on the People view "
+        "and the site's People card. It takes {runner} {runs} {marathons}: the upcoming or live "
+        "runs that would count, and the marathons they are on",
+    ),
+    MARATHON_PEOPLE_BUTTON_BAF_NAME_YES_KEY: (
+        "Count it",
+        (),
+        "the button under that question that counts the name as BaF",
     ),
     MARATHON_ANNOUNCE_STATE_LINE_KEY: (
         "{name}: {state} — {why}{plain}",

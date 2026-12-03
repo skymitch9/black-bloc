@@ -606,3 +606,50 @@ async def test_a_name_nobody_matched_can_count_as_baf_with_no_member_and_be_take
     )
     assert interaction.sent == mt.BAF_NAME_UNMARKED.format(runner="theking")
     assert "TheKing" not in names((await state_of(bot, marathon))["baf"])
+
+
+async def test_count_as_baf_asks_first_with_what_it_reaches_and_back_writes_nothing(bot, cog):  # noqa: F811
+    from black_bloc.panels import ConfirmButton
+
+    marathon = await added(bot)
+    race = await run_named(bot, marathon, "Super Mario 64")
+    _, view = await people.build_people(
+        bot, bot.guild, FakeActor(), marathon["id"], run_id=race["id"], person="TheKing"
+    )
+    (mark,) = [one for one in view.children if getattr(one, "action", None) == people.BAF_NAME]
+    before = await kinds(bot.db)
+
+    asked = FakeInteraction(bot, FakeActor(), bot.guild)
+    await mark.callback(asked)
+
+    question = asked.edits[-1]["embed"].fields[-1].value
+    assert question == (
+        "Count **TheKing** as BaF? That is 1 runs on 1 marathons ahead, each posted as a "
+        "member's run is."
+    )
+    yes, back = [one for one in asked.view.children if isinstance(one, ConfirmButton)]
+    assert (yes.label, back.label) == ("Count it", "Back")
+    assert await cogmod.baf_names_of(bot.db, GUILD) == [] and await kinds(bot.db) == before
+    assert "TheKing" in names((await state_of(bot, marathon))["others"])
+
+    backed = FakeInteraction(bot, FakeActor(), bot.guild)
+    await back.callback(backed)
+    assert await cogmod.baf_names_of(bot.db, GUILD) == [] and await kinds(bot.db) == before
+    assert any(getattr(one, "action", None) == people.BAF_NAME for one in backed.view.children)
+
+    pressed = FakeInteraction(bot, FakeActor(), bot.guild)
+    await yes.callback(pressed)
+    assert pressed.sent == mt.BAF_NAME_MARKED.format(runner="TheKing")
+    king = next(one for one in (await state_of(bot, marathon))["baf"] if one["name"] == "TheKing")
+    assert mt.is_generic(king)
+    assert (await kinds(bot.db)).count("marathon.baf_name_marked") == 1
+
+
+async def test_the_question_says_zero_when_no_run_ahead_has_the_name(bot, cog):  # noqa: F811
+    from black_bloc.cogs.content.marathon_baf_names import preview_baf_name
+
+    marathon = await get_marathon(bot.db, GUILD, (await added(bot))["id"])
+    found = await preview_baf_name(bot, bot.guild, marathon, " Nobody  At All ")
+    assert found.ok and found.value == {"runner_name": "Nobody At All", "runs": 0, "marathons": 0}
+    assert "That is 0 runs on 0 marathons ahead" in found.message
+    assert await cogmod.baf_names_of(bot.db, GUILD) == []

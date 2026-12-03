@@ -8,6 +8,7 @@ from ... import marathon as mt
 from ...actionlog import log_action
 from ...logkinds import VIA_DISCORD, kind_via
 from ...panels import Outcome, refusal
+from ...settings_store import MARATHON_PEOPLE_BAF_NAME_CONFIRM_KEY
 from .marathon import (
     actor_id,
     baf_name_by_id,
@@ -64,37 +65,92 @@ async def member_here(bot: Any, guild: Any, marathon: Any, name: str) -> int | N
     return None
 
 
-async def rematch_everywhere(bot: Any, guild: Any, marathon: Any, actor: Any) -> None:
-    """This marathon as a pairing does, then every other active one still ahead."""
-    cog = cog_of(bot)
-    async with cog.lock(marathon["id"]):
-        await rematched(bot, guild, marathon, actor)
-    now = cog.clock()
+async def reach(bot: Any, guild: Any, marathon: Any) -> list[Any]:
+    """This marathon, then every other active one still ahead: where a mark is matched at once."""
+    now = cog_of(bot).clock()
+    found = [marathon]
     for other in await list_marathons(bot.db, guild.id):
         if int(other["id"]) == int(marathon["id"]) or not other["active"]:
             continue
-        if mt.is_over(other, now):
-            continue
-        async with cog.lock(other["id"]):
-            await rematched(bot, guild, other, actor)
+        if not mt.is_over(other, now):
+            found.append(other)
+    return found
+
+
+async def rematch_everywhere(bot: Any, guild: Any, marathon: Any, actor: Any) -> None:
+    cog = cog_of(bot)
+    for one in await reach(bot, guild, marathon):
+        async with cog.lock(one["id"]):
+            await rematched(bot, guild, one, actor)
+
+
+async def checked(bot: Any, guild: Any, marathon: Any, runner_name: Any) -> tuple[str, Any]:
+    """The name as it would be marked, and the refusal or answer that stops it, if any."""
+    if runner_name is not None and not isinstance(runner_name, str):
+        return ("", refusal(mt.NO_BAF_NAME, NO_NAME_CODE, 422))
+    name = clean_name(runner_name)
+    if not name:
+        return (name, refusal(mt.NO_BAF_NAME, NO_NAME_CODE, 422))
+    clash = await clash_of(bot.db, guild.id, marathon, name)
+    if clash is not None:
+        said = mt.BAF_NAME_PAIRED.format(runner=name, member=f"<@{int(clash['user_id'])}>")
+        return (name, refusal(said, PAIRED_CODE, 409))
+    member = await member_here(bot, guild, marathon, name)
+    if member is not None:
+        said = mt.BAF_NAME_MATCHED.format(runner=name, member=f"<@{member}>")
+        return (name, refusal(said, MATCHED_CODE, 409))
+    if await named_row(bot.db, guild.id, name) is not None:
+        return (name, Outcome(True, mt.BAF_NAME_ALREADY.format(runner=name)))
+    return (name, None)
+
+
+async def would_count(bot: Any, guild: Any, marathon: Any, name: str) -> tuple[int, int]:
+    """(runs, marathons): upcoming or live runs the mark would make ours, by the same match."""
+    key = mt.runner_key(name)
+    named = list(await baf_names_of(bot.db, guild.id))
+    top = max((int(row["id"]) for row in named), default=0)
+    named.append({"id": top + 1, "runner_name": key})
+    runs = marathons = 0
+    for one in await reach(bot, guild, marathon):
+        here = 0
+        for row, _before, after in await cog_of(bot).matched_runs(guild, one, named):
+            if row["state"] not in (mt.UPCOMING, mt.LIVE):
+                continue
+            if any(
+                mt.is_generic(person) and mt.runner_key(person.get("name")) == key
+                for person in mt.ours(after)
+            ):
+                here += 1
+        runs += here
+        marathons += 1 if here else 0
+    return (runs, marathons)
+
+
+async def preview_baf_name(bot: Any, guild: Any, marathon: Any, runner_name: Any) -> Outcome:
+    """What marking would do, in the confirm's words; nothing is written."""
+    from .marathon_announce import words
+
+    name, stopped = await checked(bot, guild, marathon, runner_name)
+    if stopped is not None:
+        return stopped
+    runs, marathons = await would_count(bot, guild, marathon, name)
+    said = words(
+        bot,
+        guild.id,
+        MARATHON_PEOPLE_BAF_NAME_CONFIRM_KEY,
+        runner=name,
+        runs=runs,
+        marathons=marathons,
+    )
+    return Outcome(True, said, value={"runner_name": name, "runs": runs, "marathons": marathons})
 
 
 async def mark_baf_name(
     bot: Any, guild: Any, actor: Any, marathon: Any, runner_name: Any, *, via: str = VIA_DISCORD
 ) -> Outcome:
-    name = clean_name(runner_name)
-    if not name:
-        return refusal(mt.NO_BAF_NAME, NO_NAME_CODE, 422)
-    clash = await clash_of(bot.db, guild.id, marathon, name)
-    if clash is not None:
-        said = mt.BAF_NAME_PAIRED.format(runner=name, member=f"<@{int(clash['user_id'])}>")
-        return refusal(said, PAIRED_CODE, 409)
-    member = await member_here(bot, guild, marathon, name)
-    if member is not None:
-        said = mt.BAF_NAME_MATCHED.format(runner=name, member=f"<@{member}>")
-        return refusal(said, MATCHED_CODE, 409)
-    if await named_row(bot.db, guild.id, name) is not None:
-        return Outcome(True, mt.BAF_NAME_ALREADY.format(runner=name))
+    name, stopped = await checked(bot, guild, marathon, runner_name)
+    if stopped is not None:
+        return stopped
     name_id = await insert_baf_name(bot.db, guild.id, name, actor_id(actor))
     await log_action(
         bot,
@@ -151,6 +207,7 @@ async def unmark_by_name(
 
 __all__ = [
     "mark_baf_name",
+    "preview_baf_name",
     "rematch_everywhere",
     "unmark_baf_name",
     "unmark_by_id",

@@ -304,3 +304,38 @@ async def test_marking_reaches_the_active_marathons_still_ahead_and_leaves_one_t
     cog.clock = lambda: NOW + timedelta(minutes=5)
     await follow(bot, cog, found.value)
     assert said[3:] == []
+
+
+async def test_the_preview_counts_what_marking_would_reach_and_writes_and_posts_nothing(
+    bot, cog, monkeypatch
+):
+    cog.client.runs_given = list(CREW_RUNS)
+    marathon = await ready(bot, cog)
+    cog.client.runs_given = [a_run(9, -600, game="Old show", people=((CREW, "gdq", "runner"),))]
+    over = await create_marathon(bot, bot.guild, FakeActor(), name="Over", url=URL + "?over")
+    await follow(bot, cog, over.value)
+    cog.client.runs_given = [a_run(8, 600, game="Found show", people=((CREW, "gdq", "runner"),))]
+    found = await create_marathon(bot, bot.guild, FakeActor(), name="Found", url=URL + "?found")
+    await follow(bot, cog, found.value)
+    said: list[str] = []
+    sent = FakeChannel.send
+
+    async def send(self, content=None, **kwargs):
+        said.append(str(content or ""))
+        return await sent(self, content, **kwargs)
+
+    monkeypatch.setattr(FakeChannel, "send", send)
+    before = await kinds(bot.db)
+
+    shown = await names.preview_baf_name(bot, bot.guild, marathon, CREW)
+
+    assert shown.ok and shown.value == {"runner_name": CREW, "runs": 3, "marathons": 2}
+    assert "3 runs on 2 marathons" in shown.message
+    assert said == [] and await kinds(bot.db) == before and await baf_names_of(bot.db, GUILD) == []
+    assert (await people_of(bot, marathon, "Pre-show"))[0]["user_id"] is None
+    odd = await names.preview_baf_name(bot, bot.guild, marathon, 5)
+    assert not odd.ok and odd.status == 422 and odd.message == mt.NO_BAF_NAME
+    done = await names.mark_baf_name(bot, bot.guild, FakeActor(), marathon, CREW)
+    again = await names.preview_baf_name(bot, bot.guild, marathon, CREW)
+    assert done.ok and again.ok and again.value is None
+    assert again.message == mt.BAF_NAME_ALREADY.format(runner=CREW)

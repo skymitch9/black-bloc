@@ -8074,6 +8074,24 @@
       ]
     },
     {
+      "method": "POST",
+      "path": "/api/marathons/{marathon_id}/baf-names/preview",
+      "body": {
+        "runner_name": "Back to Black Crew"
+      },
+      "read_by": [
+        "marathons-section.js (events.html) People card — the Count as BaF, no member confirm"
+      ],
+      "shape": "object",
+      "keys": [
+        "runner_name",
+        "runs",
+        "marathons",
+        "ask",
+        "said"
+      ]
+    },
+    {
       "method": "DELETE",
       "path": "/api/marathons/{marathon_id}/baf-names/{marathon_baf_name_id}",
       "read_by": [

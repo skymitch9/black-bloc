@@ -15,13 +15,25 @@ from ...actionlog import log_action
 from ...command_errors import AnswersErrors, SafeDynamicItem
 from ...golive import now_iso, parse_ts
 from ...logkinds import VIA_DISCORD, kind_via
-from ...panels import Outcome, Panel, answer, clamped, opened, refusal, retire, still_staff
+from ...panels import (
+    Outcome,
+    Panel,
+    answer,
+    clamped,
+    confirm,
+    confirm_items,
+    opened,
+    refusal,
+    retire,
+    still_staff,
+)
 from ...settings_store import (
     DB_UNAVAILABLE,
     DEFAULT_TIMEZONE_KEY,
     MARATHON_DEFAULTS,
     MARATHON_PEOPLE_BUTTON_BACK_KEY,
     MARATHON_PEOPLE_BUTTON_BAF_NAME_KEY,
+    MARATHON_PEOPLE_BUTTON_BAF_NAME_YES_KEY,
     MARATHON_PEOPLE_BUTTON_LINK_NEAR_KEY,
     MARATHON_PEOPLE_BUTTON_SPOTLIGHT_KEY,
     MARATHON_PEOPLE_BUTTON_TWITCH_KEY,
@@ -715,6 +727,59 @@ def doing_for(action: str, name: Any, run_id: Any, member_id: Any, to: Any = Non
     return lambda bot, guild, actor, row: pair_runner(bot, guild, actor, row, name, member_id)
 
 
+def panel_like(view: Any, bot: Any, guild: Any) -> PeoplePanel:
+    fresh = PeoplePanel(minutes_for(bot, guild.id), view.marathon_id, staff=view.staff)
+    fresh.day, fresh.run_id, fresh.person = view.day, view.run_id, view.person
+    return fresh
+
+
+async def ask_baf_name(interaction: discord.Interaction, view: Any) -> None:
+    """Count as BaF, no member: what it would reach, then Count it or Back."""
+    from .marathon_announce import words
+    from .marathon_baf_names import preview_baf_name
+
+    if not await opened(interaction):
+        return
+    bot, guild, name = interaction.client, interaction.guild, view.person
+    marathon = await get_marathon(bot.db, guild.id, view.marathon_id)
+    if marathon is None:
+        from .marathon import open_root
+
+        await open_root(interaction, view)
+        await answer(interaction, mt.NO_SUCH_MARATHON.format(given=str(view.marathon_id)[:40]))
+        return
+    found = await preview_baf_name(bot, guild, marathon, name)
+    if not found.ok or found.value is None:
+        await reopen(interaction, view)
+        await answer(interaction, found.message)
+        return
+    embed, shown = await build_people(
+        bot,
+        guild,
+        interaction.user,
+        view.marathon_id,
+        day=view.day,
+        run_id=view.run_id,
+        person=view.person,
+    )
+    retire(shown)
+    doing = doing_for(BAF_NAME, name, view.run_id, None)
+    await confirm(
+        interaction,
+        panel_like(view, bot, guild),
+        embed,
+        confirm_items(
+            yes=words(bot, guild.id, MARATHON_PEOPLE_BUTTON_BAF_NAME_YES_KEY),
+            no=words(bot, guild.id, MARATHON_PEOPLE_BUTTON_BACK_KEY),
+            on_yes=lambda one, card: people_move(one, card, doing),
+            on_no=reopen,
+            row=2,
+        ),
+        view,
+        question=found.message,
+    )
+
+
 class PeopleMove(discord.ui.Button):
     def __init__(
         self,
@@ -756,6 +821,9 @@ class PeopleMove(discord.ui.Button):
                 pairing = await person_pairing(interaction.client, interaction.guild, view, name)
                 current = mt.pairing_login(pairing) if pairing is not None else None
                 await interaction.response.send_modal(TwitchModal(view, current))
+            return
+        if self.action == BAF_NAME:
+            await ask_baf_name(interaction, view)
             return
         member_id = self.user_id or usernames_of(interaction.guild).get(self.username)
         await people_move(

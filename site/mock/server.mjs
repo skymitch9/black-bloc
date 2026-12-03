@@ -1397,6 +1397,8 @@ const SETTING_SPECS = [
   ["marathon_people_button_back", "text", "Back", "Back", "the People view's button back to the schedule, the card or the panel"],
   ["marathon_people_button_baf_name", "text", "Count as BaF, no member", "Count as BaF, no member", "the People view's button that counts a schedule name as BaF on every schedule with no member behind it, written as the schedule has it and never with an @; it is there only while the name matches nobody"],
   ["marathon_people_button_unbaf_name", "text", "Stop counting as BaF", "Stop counting as BaF", "the People view's button that takes back a schedule name counted as BaF with no member; it is there only while the name is counted that way"],
+  ["marathon_people_baf_name_confirm", "text", "Count **{runner}** as BaF? That is {runs} runs on {marathons} marathons ahead, each posted as a member's run is.", "Count **{runner}** as BaF? That is {runs} runs on {marathons} marathons ahead, each posted as a member's run is.", "the question before a schedule name counts as BaF with no member, on the People view and the site's People card. It takes {runner} {runs} {marathons}: the upcoming or live runs that would count, and the marathons they are on"],
+  ["marathon_people_button_baf_name_yes", "text", "Count it", "Count it", "the button under that question that counts the name as BaF"],
   ["marathon_announce_state_line", "text", "{name}: {state} — {why}{plain}", "{name}: {state} — {why}{plain}", "one line a BaF person under a run's post in the staff thread: whether they are announced for that run and why. It takes {name} {state} {why} {plain}"],
   ["marathon_announce_state_yes", "text", "announced for this run", "announced for this run", "{state} of that line while the person is announced for the run"],
   ["marathon_announce_state_no", "text", "not announced for this run", "not announced for this run", "{state} of that line while the person is not announced for the run"],
@@ -11396,6 +11398,7 @@ const MARATHON_PEOPLE_LABELS = {
   opt_in: 'marathon_public_button_opt_in',
   baf_name: 'marathon_people_button_baf_name',
   unbaf_name: 'marathon_people_button_unbaf_name',
+  baf_name_yes: 'marathon_people_button_baf_name_yes',
 };
 
 // The bot's api/tools/marathons.DRAWER_LABELS: the thread's own words the drawer reuses.
@@ -11675,11 +11678,10 @@ function marathonRematchActive(row) {
   for (const one of state.marathons.filter((found) => found.active || found.id === row.id)) marathonRematch(one);
 }
 
-route('POST', '/api/marathons/:marathon_id/baf-names', async (context) => {
-  requireStaff(context.session);
-  const row = marathonOf(context.params.marathon_id);
-  const body = await context.body();
-  const name = String(body.runner_name || '').trim().replace(/\s+/g, ' ').slice(0, 100);
+// The bot's marathon_baf_names.checked: the refusals mark and its preview share.
+function marathonBafNameChecked(row, given) {
+  if (given !== undefined && given !== null && typeof given !== 'string') throw new Refused(422, 'no_runner', 'Pick or type the name as the schedule writes it, so nothing was marked.');
+  const name = String(given || '').trim().replace(/\s+/g, ' ').slice(0, 100);
   if (!name) throw new Refused(422, 'no_runner', 'Pick or type the name as the schedule writes it, so nothing was marked.');
   const key = name.toLowerCase();
   const clash = state.marathonPeople.find((one) => one.runner_name === key && (one.marathon_id === null || one.marathon_id === row.id));
@@ -11687,9 +11689,49 @@ route('POST', '/api/marathons/:marathon_id/baf-names', async (context) => {
   const here = marathonRunsOf(row.id).flatMap((run) => run.people)
     .find((one) => one.name.trim().toLowerCase() === key && (one.not_ours_id || Number(one.user_id) > 0));
   if (here) throw new Refused(409, 'baf_name_matched', `**${name}** already matches ${memberName(here.not_ours_id || here.user_id) || here.user_id} on this schedule, so it was not marked. To make the name a person, use Link.`);
-  if (state.marathonBafNames.some((one) => one.runner_name === key)) {
-    return { ...marathonBoard(row), message: `**${name}** already counts as BaF on every schedule, so nothing was changed.` };
+  const already = state.marathonBafNames.some((one) => one.runner_name === key);
+  return { name, key, already: already ? `**${name}** already counts as BaF on every schedule, so nothing was changed.` : null };
+}
+
+// The bot's marathon_baf_names.would_count: a dry run of the same match, put back as it was.
+function marathonBafNameReach(row, key) {
+  const reached = state.marathons.filter((one) => one.active || one.id === row.id);
+  const kept = reached.map((one) => marathonRunsOf(one.id).map((run) => [run, run.people]));
+  const id = state.marathonBafNames.reduce((top, one) => Math.max(top, one.id), 0) + 1;
+  state.marathonBafNames.push({ id, runner_name: key });
+  let runs = 0;
+  let marathons = 0;
+  try {
+    for (const one of reached) {
+      marathonRematch(one);
+      const here = marathonRunsOf(one.id).filter((run) => ['upcoming', 'live'].includes(run.state)
+        && run.people.some((person) => Number(person.user_id) < 0 && person.counts !== false && person.name.trim().toLowerCase() === key)).length;
+      runs += here;
+      if (here) marathons += 1;
+    }
+  } finally {
+    state.marathonBafNames.pop();
+    for (const pairs of kept) for (const [run, people] of pairs) run.people = people;
   }
+  return { runs, marathons };
+}
+
+route('POST', '/api/marathons/:marathon_id/baf-names/preview', async (context) => {
+  requireStaff(context.session);
+  const row = marathonOf(context.params.marathon_id);
+  const body = await context.body();
+  const found = marathonBafNameChecked(row, body.runner_name);
+  if (found.already) return { runner_name: found.name, runs: 0, marathons: 0, ask: false, said: found.already };
+  const { runs, marathons } = marathonBafNameReach(row, found.key);
+  return { runner_name: found.name, runs, marathons, ask: true, said: marathonSaid('marathon_people_baf_name_confirm', { runner: found.name, runs, marathons }) };
+});
+
+route('POST', '/api/marathons/:marathon_id/baf-names', async (context) => {
+  requireStaff(context.session);
+  const row = marathonOf(context.params.marathon_id);
+  const body = await context.body();
+  const { name, key, already } = marathonBafNameChecked(row, body.runner_name);
+  if (already) return { ...marathonBoard(row), message: already };
   const id = state.marathonBafNames.reduce((top, one) => Math.max(top, one.id), 0) + 1;
   state.marathonBafNames.push({ id, runner_name: key, added_by: STAFF.id, added_at: new Date().toISOString() });
   logAction('web.marathon.baf_name_marked', { details: { marathon_id: row.id, baf_name_id: id, runner: name, everywhere: true, via: 'website' } });

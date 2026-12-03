@@ -37,6 +37,7 @@ ROUTES = [
     ("POST", "/api/marathons/1/people/77/opt-out"),
     ("DELETE", "/api/marathons/1/people/77/opt-out"),
     ("POST", "/api/marathons/1/baf-names"),
+    ("POST", "/api/marathons/1/baf-names/preview"),
     ("DELETE", "/api/marathons/1/baf-names/1"),
     ("POST", "/api/marathons/baf-override/77"),
     ("DELETE", "/api/marathons/baf-override/77"),
@@ -1706,6 +1707,7 @@ async def test_the_people_answer_carries_the_people_views_labels_as_the_keys_say
         "opt_in",
         "baf_name",
         "unbaf_name",
+        "baf_name_yes",
     }
 
 
@@ -2018,3 +2020,33 @@ async def test_marking_from_the_site_never_displaces_a_member_another_marathon_m
     refused = client.post(f"/api/marathons/{there}/baf-names", json={"runner_name": "sky"})
     assert refused.status_code == 409 and refused.json()["error"] == "baf_name_matched"
     assert "Link" in refused.json()["message"]
+
+
+async def test_the_site_previews_a_mark_in_the_confirms_words_and_writes_nothing(
+    client, sign_in, web, cog, wf
+):
+    await web.store.set(wf.GUILD_ID, "marathon_hosts_count_as_ours", True)
+    sign_in(client)
+    marathon_id = add(client).json()["id"]
+    before = await wf.kinds_in(web.db)
+
+    shown = client.post(
+        f"/api/marathons/{marathon_id}/baf-names/preview", json={"runner_name": "Interview Crew"}
+    )
+
+    assert shown.status_code == 200, shown.text
+    assert shown.json() == {
+        "runner_name": "Interview Crew",
+        "runs": 1,
+        "marathons": 1,
+        "ask": True,
+        "said": "Count **Interview Crew** as BaF? That is 1 runs on 1 marathons ahead, each "
+        "posted as a member's run is.",
+    }
+    assert await wf.kinds_in(web.db) == before
+    assert client.get(f"/api/marathons/{marathon_id}").json()["ours"] == 1
+    odd = client.post(f"/api/marathons/{marathon_id}/baf-names", json={"runner_name": 5})
+    assert odd.status_code == 422 and odd.json()["error"] == "no_runner"
+    assert "Pick or type" in odd.json()["message"]
+    odd = client.post(f"/api/marathons/{marathon_id}/baf-names/preview", json={"runner_name": 5})
+    assert odd.status_code == 422 and odd.json()["error"] == "no_runner"

@@ -686,11 +686,29 @@ async function announceMove(marathon, say, runId, person) {
   await after(marathon, done);
 }
 
-async function bafNameMove(marathon, say, person, entry, runId, on) {
+async function bafNameMove(marathon, say, person, entry, runId, on, labels = {}) {
   shown.focus = runId;
-  const done = await run(say, () => (on
-    ? send(`/api/marathons/${marathon.id}/baf-names`, 'POST', { runner_name: person.name || entry.name })
-    : send(`/api/marathons/${marathon.id}/baf-names/${entry.baf_name_id}`, 'DELETE')), (found) => found?.message);
+  const name = person.name || entry.name;
+  if (on) {
+    const base = `/api/marathons/${marathon.id}/baf-names`;
+    const looked = await run(say, () => send(`${base}/preview`, 'POST', { runner_name: name }), (found) => (found && !found.ask ? found.said : ''));
+    if (!looked.ok || !looked.found.ask) return;
+    const sure = await ask({
+      title: labels.baf_name || name,
+      body: [el('p', { class: 'ask-body' }, boldParts(looked.found.said))],
+      confirmLabel: labels.baf_name_yes || labels.baf_name,
+      tone: 'warn',
+    });
+    if (!sure) return;
+    const done = await run(say, () => send(base, 'POST', { runner_name: name }), (found) => found?.message);
+    await after(marathon, done);
+    return;
+  }
+  await unmarkBafName(marathon, say, entry.baf_name_id);
+}
+
+async function unmarkBafName(marathon, say, nameId) {
+  const done = await run(say, () => send(`/api/marathons/${marathon.id}/baf-names/${nameId}`, 'DELETE'), (found) => found?.message);
   await after(marathon, done);
 }
 
@@ -714,9 +732,9 @@ function personMove(move, { marathon, say, labels, entry, person, runId }) {
     case 'unlink':
       return [button(labels.unlink, () => unlinkPerson(marathon, say, entry, runId), quiet)];
     case 'baf_name':
-      return [button(labels.baf_name, () => bafNameMove(marathon, say, person, entry, runId, true), quiet)];
+      return [button(labels.baf_name, () => bafNameMove(marathon, say, person, entry, runId, true, labels), quiet)];
     case 'unbaf_name':
-      return [button(labels.unbaf_name, () => bafNameMove(marathon, say, person, entry, runId, false), quiet)];
+      return [button(labels.unbaf_name, () => bafNameMove(marathon, say, person, entry, runId, false, labels), quiet)];
     case 'twitch':
       return [button(labels.twitch, () => fixTwitch(marathon, say, entry, runId), quiet)];
     case 'spotlight':

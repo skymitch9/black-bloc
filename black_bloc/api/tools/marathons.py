@@ -72,7 +72,7 @@ from ...cogs.content.marathon_archive import (
 )
 from ...cogs.content.marathon_baf_event import set_baf_event, set_question_answer
 from ...cogs.content.marathon_baf_event import state_of as baf_event_state
-from ...cogs.content.marathon_baf_names import mark_baf_name, unmark_by_id
+from ...cogs.content.marathon_baf_names import mark_baf_name, preview_baf_name, unmark_by_id
 from ...cogs.content.marathon_events import (
     default_mode,
     make_run_event_now,
@@ -118,6 +118,7 @@ from ...settings_store import (
     MARATHON_LIVE_POLL_MINUTES_KEY,
     MARATHON_MODE_KEY,
     MARATHON_PEOPLE_BUTTON_BAF_NAME_KEY,
+    MARATHON_PEOPLE_BUTTON_BAF_NAME_YES_KEY,
     MARATHON_PEOPLE_BUTTON_LINK_NEAR_KEY,
     MARATHON_PEOPLE_BUTTON_SPOTLIGHT_KEY,
     MARATHON_PEOPLE_BUTTON_TWITCH_KEY,
@@ -145,6 +146,7 @@ PEOPLE_LABELS = {
     "opt_out": MARATHON_PUBLIC_BUTTON_OPT_OUT_KEY,
     "opt_in": MARATHON_PUBLIC_BUTTON_OPT_IN_KEY,
     "baf_name": MARATHON_PEOPLE_BUTTON_BAF_NAME_KEY,
+    "baf_name_yes": MARATHON_PEOPLE_BUTTON_BAF_NAME_YES_KEY,
     "unbaf_name": MARATHON_PEOPLE_BUTTON_UNBAF_NAME_KEY,
 }
 
@@ -1337,6 +1339,25 @@ def build_router(bot: Any) -> APIRouter:
             )
         )
         return await board(guild, await wanted(guild, marathon_id)) | {"message": done.message}
+
+    @router.post("/{marathon_id}/baf-names/preview")
+    async def marathon_baf_name_preview(
+        marathon_id: int, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        """What Count as BaF, no member would reach, in the confirm's words; writes nothing."""
+        guild = require_guild(bot)
+        require_db(bot)
+        require_cog(bot, COG, FEATURE)
+        row = await wanted(guild, marathon_id)
+        done = answered(await preview_baf_name(bot, guild, row, payload.get("runner_name")))
+        found = done.value or {}
+        return {
+            "runner_name": found.get("runner_name"),
+            "runs": int(found.get("runs") or 0),
+            "marathons": int(found.get("marathons") or 0),
+            "ask": done.value is not None,
+            "said": done.message,
+        }
 
     @router.delete("/{marathon_id}/baf-names/{name_id}")
     async def marathon_unbaf_name(
