@@ -46,6 +46,13 @@ REFUSED = (
     "**Manage Server** and **Manage Roles**, and Discord will not take a prompt with no options "
     "on it. Nothing else about your pings changed."
 )
+REFUSED_EMPTY = (
+    "Discord refused to take Black Bloc's prompts off the onboarding screen, so they are still "
+    "there: {why}. Taking them off would have left the screen with no prompts at all. Black Bloc "
+    "needs **Manage Server** and **Manage Roles**; if it has them, take its prompts off by hand "
+    "in **Server Settings ▸ Onboarding**, or add a prompt of your own there, then press "
+    "**Sync now**."
+)
 CARD_MANAGED = (
     "Black Bloc keeps **{count}** onboarding prompt(s) in step with the ping roles. It never "
     "touches a prompt it did not make, and it never turns onboarding itself on or off."
@@ -92,6 +99,8 @@ WROTE_REASON = "wrote"
 REFUSED_REASON = "refused"
 MEMBER_ONLY_REASON = "member_only"
 LOCKS_ATTR = "_pings_onboarding_locks"
+REFUSALS_ATTR = "_pings_onboarding_refused"
+THROUGH = frozenset({UNCHANGED_REASON, WROTE_REASON, MEMBER_ONLY_REASON, NOTHING_REASON})
 
 OPTION_TITLE_LIMIT = 100
 PROMPT_TITLE_LIMIT = 100
@@ -246,7 +255,18 @@ async def reconcile(
     sweep stays silent unless it actually wrote or Discord refused.
     """
     async with sync_lock(bot, guild.id):
-        return await _reconcile(bot, guild, by=by, via=via, asked=asked)
+        result = await _reconcile(bot, guild, by=by, via=via, asked=asked)
+    if result.reason in THROUGH:
+        refusals(bot).pop(int(guild.id), None)
+    return result
+
+
+def refusals(bot: Any) -> dict[int, tuple[str, bool]]:
+    found = getattr(bot, REFUSALS_ATTR, None)
+    if found is None:
+        found = {}
+        setattr(bot, REFUSALS_ATTR, found)
+    return found
 
 
 async def _reconcile(bot: Any, guild: Any, *, by: int | None, via: str, asked: bool) -> Result:
@@ -263,7 +283,7 @@ async def _reconcile(bot: Any, guild: Any, *, by: int | None, via: str, asked: b
     try:
         current = await guild.onboarding()
     except Exception as exc:
-        return await _refused(bot, guild, exc, by=by, via=via)
+        return await _refused(bot, guild, exc, by=by, via=via, asked=asked)
     live = list(getattr(current, "prompts", ()) or [])
     foreign = [prompt for prompt in live if not ours(prompt, titles)]
     theirs = [as_shape(prompt) for prompt in live if ours(prompt, titles)]
@@ -278,7 +298,7 @@ async def _reconcile(bot: Any, guild: Any, *, by: int | None, via: str, asked: b
             prompts=[*foreign, *(built(one) for one in wanted)], reason=REASON
         )
     except Exception as exc:
-        return await _refused(bot, guild, exc, by=by, via=via)
+        return await _refused(bot, guild, exc, by=by, via=via, asked=asked)
     await log_action(
         bot,
         guild,
@@ -316,7 +336,7 @@ async def keep_off(bot: Any, guild: Any, *, by: int | None, via: str, asked: boo
     try:
         current = await guild.onboarding()
     except Exception as exc:
-        return await _refused(bot, guild, exc, by=by, via=via)
+        return await _refused(bot, guild, exc, by=by, via=via, asked=asked)
     live = list(getattr(current, "prompts", ()) or [])
     foreign = [prompt for prompt in live if not ours(prompt, titles)]
     taken = [str(getattr(prompt, "title", "")) for prompt in live if ours(prompt, titles)]
@@ -325,7 +345,9 @@ async def keep_off(bot: Any, guild: Any, *, by: int | None, via: str, asked: boo
     try:
         await guild.edit_onboarding(prompts=foreign, reason=REASON)
     except Exception as exc:
-        return await _refused(bot, guild, exc, by=by, via=via)
+        return await _refused(
+            bot, guild, exc, by=by, via=via, asked=asked, empty=not foreign
+        )
     await log_action(
         bot,
         guild,
@@ -346,18 +368,31 @@ async def keep_off(bot: Any, guild: Any, *, by: int | None, via: str, asked: boo
 
 
 async def _refused(
-    bot: Any, guild: Any, exc: BaseException, *, by: int | None, via: str
+    bot: Any,
+    guild: Any,
+    exc: BaseException,
+    *,
+    by: int | None,
+    via: str,
+    asked: bool = False,
+    empty: bool = False,
 ) -> Result:
+    """One row and one log-channel message per reason; a repeat on the sweep says nothing."""
     why = f"{type(exc).__name__}: {exc}"
+    said = (REFUSED_EMPTY if empty else REFUSED).format(why=why[:200])
+    seen = refusals(bot)
+    if seen.get(int(guild.id)) == (why, empty) and not asked:
+        return Result(False, REFUSED_REASON, said)
+    seen[int(guild.id)] = (why, empty)
     log.warning("pings: Discord refused the onboarding write — %s", why)
     await log_action(
         bot,
         guild,
         kind_via(FAILED, via),
         actor=by,
-        details={"reason": why, "via": via},
+        details={"reason": why, "via": via, **({"empty": True} if empty else {})},
     )
-    return Result(False, REFUSED_REASON, REFUSED.format(why=why[:200]))
+    return Result(False, REFUSED_REASON, said)
 
 
 async def take_over(bot: Any, guild: Any, *, by: int | None, via: str) -> bool:

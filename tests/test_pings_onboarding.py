@@ -518,3 +518,90 @@ async def test_members_only_offers_nothing_for_the_screen_and_the_card_says_why(
 
     assert (wanted, more) == ([], 0)
     assert lines == ["Members only is on.", onboarding.CARD_NEVER_SYNCED]
+
+
+# --- a refusal the sweep keeps meeting is said once ----------------------------------------------
+
+
+async def failed_rows(db):
+    return (await kinds(db)).count("pings.onboarding_failed")
+
+
+async def test_a_refusal_the_sweep_meets_again_and_again_is_one_row(bot):
+    await pings.setup_events_role(bot, bot.guild, by=STAFF)
+    bot.guild.refuse = RuntimeError("Missing Permissions")
+
+    said = [await onboarding.reconcile(bot, bot.guild) for _ in range(3)]
+
+    assert await failed_rows(bot.db) == 1
+    assert all(one.reason == onboarding.REFUSED_REASON for one in said)
+    assert len({one.message for one in said}) == 1
+    assert len(bot.guild.channel.messages) <= 1
+
+
+async def test_a_new_reason_or_a_pass_that_gets_through_says_it_again(bot):
+    await pings.setup_events_role(bot, bot.guild, by=STAFF)
+    bot.guild.refuse = RuntimeError("Missing Permissions")
+    await onboarding.reconcile(bot, bot.guild)
+
+    bot.guild.refuse = RuntimeError("Missing Access")
+    await onboarding.reconcile(bot, bot.guild)
+    assert await failed_rows(bot.db) == 2
+
+    bot.guild.refuse = None
+    assert (await onboarding.reconcile(bot, bot.guild)).wrote
+    bot.guild.refuse = RuntimeError("Missing Access")
+    await bot.store.set(GUILD, pings.ONBOARDING_TITLE_KEY, "Pings?")
+    await onboarding.reconcile(bot, bot.guild)
+    assert await failed_rows(bot.db) == 3
+
+
+async def test_a_restart_repeats_a_standing_refusal_at_most_once(bot):
+    await pings.setup_events_role(bot, bot.guild, by=STAFF)
+    bot.guild.refuse = RuntimeError("Missing Permissions")
+    await onboarding.reconcile(bot, bot.guild)
+
+    delattr(bot, onboarding.REFUSALS_ATTR)
+    await onboarding.reconcile(bot, bot.guild)
+    await onboarding.reconcile(bot, bot.guild)
+
+    assert await failed_rows(bot.db) == 2
+
+
+async def test_staff_pressing_sync_now_always_hear_the_refusal(bot):
+    await pings.setup_events_role(bot, bot.guild, by=STAFF)
+    bot.guild.refuse = RuntimeError("Missing Permissions")
+    await onboarding.reconcile(bot, bot.guild)
+
+    asked = await onboarding.reconcile(bot, bot.guild, by=STAFF, asked=True)
+
+    assert "Missing Permissions" in asked.message and await failed_rows(bot.db) == 2
+
+
+async def test_a_refused_write_that_would_empty_the_screen_says_so_truly(bot, streamer):
+    await pings.setup_events_role(bot, bot.guild, by=STAFF)
+    await a_followed_streamer(bot, streamer)
+    await onboarding.reconcile(bot, bot.guild, by=STAFF)
+    await bot.store.set(GUILD, "pings_member_only", True)
+    bot.guild.refuse = RuntimeError("Invalid Form Body")
+
+    result = await onboarding.reconcile(bot, bot.guild, by=STAFF, asked=True)
+
+    assert result.reason == onboarding.REFUSED_REASON
+    assert "no prompts at all" in result.message and "Invalid Form Body" in result.message
+    assert "prompt with no options" not in result.message
+    assert (await details(bot.db, "pings.onboarding_failed"))["empty"] is True
+
+
+async def test_with_the_switch_off_the_first_refusal_reads_exactly_as_before(bot):
+    await pings.setup_events_role(bot, bot.guild, by=STAFF)
+    bot.guild.refuse = RuntimeError("Missing Permissions")
+
+    result = await onboarding.reconcile(bot, bot.guild)
+
+    assert result.message == onboarding.REFUSED.format(why="RuntimeError: Missing Permissions")
+    assert await details(bot.db, "pings.onboarding_failed") == {
+        **await details(bot.db, "pings.onboarding_failed"),
+        "reason": "RuntimeError: Missing Permissions",
+    }
+    assert "empty" not in await details(bot.db, "pings.onboarding_failed")
