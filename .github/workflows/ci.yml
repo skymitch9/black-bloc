@@ -25,7 +25,7 @@ jobs:
           node-version: "20"
 
       - name: Install
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev]" -c constraints.txt
 
       - name: Ruff
         run: ruff check .
@@ -93,7 +93,7 @@ jobs:
           node-version: "20"
 
       - name: Install
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev]" -c constraints.txt
 
       - name: Tests, forty days ahead
         run: python -m pytest -q -n auto -rfE --timeout-method=signal

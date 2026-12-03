@@ -102,7 +102,7 @@
    Enter the passphrase → `wrote .env`. (Only needed to run the bot locally; skip if you'll only deploy.)
 3. Only if you want to deploy from the laptop: `winget install --id Fly-io.flyctl`, open a **new** terminal,
    `flyctl auth login` (browser), then follow **Deploy** in [`runbook.md`](runbook.md). Python/Node only
-   if you want to run tests or the mock: `python -m venv .venv && .venv/Scripts/pip install -e ".[dev]"`.
+   if you want to run tests or the mock: `python -m venv .venv && .venv/Scripts/pip install -e ".[dev]" -c constraints.txt`.
 
 ## 3. On the road — what to look at (phone is fine)
 

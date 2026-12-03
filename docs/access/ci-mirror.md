@@ -1,6 +1,7 @@
 # The local CI mirror — run GitHub's `ci.yml` on this machine, in Linux, before pushing
 
 > **Audience:** Claude sessions and the owner. **Status:** TRACKED — no secrets involved.
+> **2026-12-03 — the install line and the image tag only:** both now carry `constraints.txt` (branch `lockfile`); nothing else re-checked.
 > Last verified: **2026-10-07** (branch `ci-mirror`, Docker Desktop 29.1.3, Linux engine, 32 CPUs / 31 GB to the VM):
 > full run **GREEN, 15 steps, 174 s wall** (`11909 passed` in 161 s of it); image build **47 s** with `--no-cache`
 > (48 s the first time); a deliberately broken test in a scratch clone outside the repo was **refused by the hook**
@@ -17,7 +18,7 @@
 |---|---|
 | `ubuntu-latest` | `python:3.12-slim` (Debian) in Docker Desktop's Linux VM — `Dockerfile.ci` |
 | `setup-python` 3.12, `setup-node` 20 | Python 3.12 from the base image; node 20 copied from `node:20-bookworm-slim` |
-| `Install: pip install -e ".[dev]"` | Run once at image build; the runner checks `ci.yml`'s command equals `Dockerfile.ci`'s and fails if not |
+| `Install: pip install -e ".[dev]" -c constraints.txt` | Run once at image build; the runner checks `ci.yml`'s command equals `Dockerfile.ci`'s and fails if not |
 | Every other `run:` step | Read from `ci.yml` **at run time** by `scripts/ci_local.py`, run in the same order with `bash --noprofile --norc -eo pipefail` (GitHub's shell) |
 | `CI=true` | Set |
 
@@ -41,8 +42,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci-local.ps1 -Cpus 4
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci-local.ps1 -Rebuild
 ```
 
-- The image is `black-bloc-ci:<12 hex of pyproject.toml's sha256><4 hex of Dockerfile.ci's>`; it is built when
-  that tag is missing, so a dependency change rebuilds and a code change does not.
+- The image is `black-bloc-ci:<12 hex of pyproject.toml's sha256><4 hex of Dockerfile.ci's><4 hex of constraints.txt's>`
+  (the lock file joined the tag 2026-12-03); it is built when that tag is missing, so a dependency or pin change
+  rebuilds and a code change does not.
 - Every `BB_*` variable in the shell goes into the container (`-FakeNow` sets `BB_FAKE_NOW`); the runner prints
   each one first.
 - Output: `== <step>` then `== <step>: ok|FAILED (exit n) in Ns`; it stops at the first red step and ends with

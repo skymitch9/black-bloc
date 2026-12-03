@@ -190,7 +190,7 @@ You do NOT need `.env` to deploy — secrets live on Fly. You need it only to ru
 ```
 git clone https://github.com/skymitch9/black-bloc.git && cd black-bloc
 winget install --id Fly-io.flyctl        # then, in a NEW terminal: flyctl auth login (browser)
-python -m venv .venv && .venv/Scripts/pip install -e ".[dev]"      # tests fake their own tokens
+python -m venv .venv && .venv/Scripts/pip install -e ".[dev]" -c constraints.txt      # tests fake their own tokens
 node --version                            # for site/mock/check.mjs (Node 20+)
 ```
 Deploy = the block under **Deploy** above (`git pull` first). `docs/` is tracked **permanently**
