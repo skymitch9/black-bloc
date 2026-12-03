@@ -497,6 +497,8 @@ class Roles:
         self.ids = ids
 
     def get(self, guild_id, key):
+        if key == "marathon_optout_except_role_ids":
+            return []
         assert key == "marathon_optout_role_ids"
         return self.ids
 
@@ -524,10 +526,11 @@ MEMBER = 90
 
 
 class Keys:
-    def __init__(self, optout=(), members=()):
+    def __init__(self, optout=(), members=(), excepted=()):
         self.values = {
             "marathon_optout_role_ids": list(optout),
             "marathon_member_role_ids": list(members),
+            "marathon_optout_except_role_ids": list(excepted),
         }
 
     def get(self, guild_id, key):
@@ -585,6 +588,57 @@ def test_the_member_roles_keep_their_order_and_drop_junk():
 
     assert ma.member_roles(guild, Keys([], ["92", 91, 92, "x"])) == [92, 91]
     assert ma.member_roles(guild, Keys([], [])) == []
+
+
+# --- the opt-out roles give way to a higher role (optout-except, 2026-12-03) -----------------------
+
+STAFF = 53
+AUNTIES = 54
+
+
+def staff_crowd():
+    return SimpleNamespace(
+        id=1,
+        members=[
+            member(1, STAFF),
+            member(2, STAFF, AUNTIES),
+            member(3, AUNTIES),
+            member(4, STAFF, AUNTIES, RUNNER),
+            member(5, STAFF, AUNTIES, bot=True),
+        ],
+    )
+
+
+def test_a_blank_except_key_leaves_every_opt_out_wearer_out_as_before():
+    assert ma.not_ours(staff_crowd(), Keys([STAFF]), ()) == frozenset({1, 2, 4})
+    assert ma.not_ours(staff_crowd(), Keys([STAFF], [], ["x"]), ()) == frozenset({1, 2, 4})
+
+
+def test_a_wearer_of_an_except_role_is_not_left_out_by_the_opt_out_roles():
+    assert ma.not_ours(staff_crowd(), Keys([STAFF], [], [AUNTIES]), ()) == frozenset({1})
+    assert ma.not_ours(staff_crowd(), Keys([], [], [AUNTIES]), ()) == frozenset()
+    assert ma.optout_holders(staff_crowd(), Keys([STAFF], [], [str(AUNTIES)])) == {1}
+
+
+def test_the_member_rule_still_leaves_out_an_excused_timed_holder_without_a_member_role():
+    keys = Keys([STAFF], [MEMBER], [AUNTIES])
+
+    assert ma.not_ours(staff_crowd(), keys, (), [RUNNER]) == frozenset({1, 4})
+    assert ma.not_ours(staff_crowd(), keys, {4}, [RUNNER]) == frozenset({1})
+
+
+def test_left_by_optout_and_the_role_it_is_named_by_follow_the_except_roles():
+    guild = SimpleNamespace(id=1)
+    keys = Keys([STAFF], [], [AUNTIES])
+
+    assert ma.left_by_optout(member(1, STAFF), [STAFF], [AUNTIES])
+    assert not ma.left_by_optout(member(1, STAFF, AUNTIES), [STAFF], [AUNTIES])
+    assert ma.left_by_optout(member(1, STAFF, AUNTIES), [STAFF], [])
+    assert not ma.left_by_optout(member(1, STAFF, bot=True), [STAFF], [])
+    assert not ma.left_by_optout(None, [STAFF], [])
+    assert ma.optout_role_of(member(1, STAFF), guild, keys).id == STAFF
+    assert ma.optout_role_of(member(1, STAFF, AUNTIES), guild, keys) is None
+    assert ma.optout_role_of(member(1, STAFF, AUNTIES), guild, Keys([STAFF])).id == STAFF
 
 
 # --- one opt-out (one-optout, 2026-10-20) -----------------------------------------------------
