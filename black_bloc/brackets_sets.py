@@ -176,11 +176,7 @@ async def report(
                 score_a=score_of(score_a),
                 score_b=score_of(score_b),
             )
-            after = (await store_.bracket(bot.db, row)).matches[match.key]
-            was = final_words(bot, guild, people, match) if match.state == COMPLETE else None
-            notice = await told_.claimed(
-                bot, guild, row, match, after, was, outcome.message, actor, people
-            )
+            notice = await owed(bot, guild, row, people, match, outcome, actor)
             return replace(outcome, notice=notice)
         moved = engine(
             bot,
@@ -237,6 +233,21 @@ async def report(
             opponent=entrant_name(people, after.slot("b" if side == "a" else "a")),
         )
         return touched(outcome, moved, gone)
+
+
+async def owed(
+    bot: Any, guild: Any, row: Any, people: dict, match: Any, outcome: Any, actor: Any
+) -> Any:
+    """The players' DM for an organiser's report; a failure here never undoes the result."""
+    try:
+        after = (await store_.bracket(bot.db, row)).matches[match.key]
+        was = final_words(bot, guild, people, match) if match.state == COMPLETE else None
+        return await told_.claimed(
+            bot, guild, row, match, after, was, outcome.message, actor, people
+        )
+    except Exception:
+        log.exception("brackets: the report DM for %s %s was not worked out", row["id"], match.key)
+        return None
 
 
 async def overridden(

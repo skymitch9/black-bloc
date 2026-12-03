@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import itertools
 from types import SimpleNamespace
 
@@ -1369,3 +1370,22 @@ async def test_test_mode_keeps_the_bot_from_archiving_a_thread_it_may_not_touch(
     assert the_thread(bot).archived is False
     [would] = kinds(await rows(bot.db), "brackets.would_archive")
     assert would["thread"] == the_thread(bot).id
+
+
+async def test_a_thread_discord_had_archived_before_complete_ends_archived(bot, guild):
+    tid = await finished(bot, guild)
+    thread = the_thread(bot)
+    real = {"archived": True}
+    thread.archived = True
+
+    async def like_discord(**kwargs):
+        real.update(kwargs)
+        made = copy.copy(thread)
+        made.archived = real["archived"]
+        return made
+
+    thread.edit = like_discord
+    await moved(bot, guild, tid, moves.complete)
+
+    assert real["archived"] is True
+    assert thread.archived is True

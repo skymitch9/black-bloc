@@ -189,3 +189,18 @@ async def test_an_unreadable_mark_is_read_as_never_told(bot, guild):
     outcome = await reported(bot, guild, tid, 2, 1)
 
     assert outcome.notice["dm"] == told_.REPORTED
+
+
+async def test_a_dm_that_cannot_be_worked_out_never_undoes_the_result(bot, guild, monkeypatch):
+    tid = await live_set(bot, guild)
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(told_, "claimed", broken)
+    outcome = await reported(bot, guild, tid, 2, 1)
+
+    assert outcome.ok and outcome.notice is None
+    current = await store_.bracket(bot.db, await store_.tournament(bot.db, GUILD, tid))
+    assert current.matches["W1-1"].state == "complete"
+    assert dms(guild, ADA) == []

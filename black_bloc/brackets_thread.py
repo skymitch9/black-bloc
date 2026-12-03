@@ -188,7 +188,7 @@ async def find_thread(bot: Any, guild: Any, thread_id: Any) -> tuple[Any, bool, 
             return (None, False, UNREACHABLE.format(id=thread_id), reason_of(exc))
     if getattr(found, "archived", False):
         try:
-            await found.edit(archived=False)
+            found = await found.edit(archived=False) or found
         except Exception as exc:
             log.warning("brackets: could not reopen thread %s — %s", thread_id, reason_of(exc))
     return (found, False, "", "")
@@ -667,7 +667,7 @@ async def put_away(bot: Any, guild: Any, row: Any, thread: Any) -> None:
     if row["state"] != store_.COMPLETE or not bot.store.get(guild.id, BRACKETS_ARCHIVE):
         return
     held = (int(row["id"]), STARTER)
-    if getattr(thread, "archived", False) or held in stale(bot) or held in missing(bot):
+    if held in stale(bot) or held in missing(bot):
         return
     if not may_archive(bot, thread):
         if told_once(bot, row, ARCHIVE, NOT_HERE):
