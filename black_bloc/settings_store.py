@@ -10874,6 +10874,52 @@ TEXT_CHECKS.update(
 )
 
 
+# Member-only ping picking (pings-member-only, 2026-12-03): ships off.
+PINGS_MEMBER_ONLY_KEY = "pings_member_only"
+PINGS_MEMBER_ONLY_SAID_KEY = "pings_member_only_said"
+PINGS_MEMBER_ONLY_ONBOARDING_KEY = "pings_member_only_onboarding_said"
+PINGS_MEMBER_ONLY_UNSET_KEY = "pings_member_only_unset_said"
+PINGS_MEMBER_ONLY_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
+    PINGS_MEMBER_ONLY_SAID_KEY: (
+        "Ping roles are for members, so nothing was changed. You need the **{role}** role "
+        "first: it comes with a member invite, so ask staff if you do not have it.",
+        ("role",),
+        "what a person without the member role is told, on /pings, when pings_member_only is "
+        "on and they try to turn a ping on or follow a streamer. It takes {role}",
+    ),
+    PINGS_MEMBER_ONLY_ONBOARDING_KEY: (
+        "Members only is on, so Black Bloc keeps the ping roles off Discord's onboarding screen; "
+        "members pick them on /pings.",
+        (),
+        "what the /pings Onboarding card and its Sync now say while pings_member_only is on and "
+        "Black Bloc keeps the ping roles off Discord's onboarding screen",
+    ),
+    PINGS_MEMBER_ONLY_UNSET_KEY: (
+        "Members only is on, but the role audit has no member role set "
+        "(role_audit_member_role_ids), so nobody is refused on /pings yet.",
+        (),
+        "what staff see on /pings while pings_member_only is on and role_audit_member_role_ids "
+        "is blank, so the switch refuses nobody",
+    ),
+}
+PINGS_MEMBER_ONLY_DEFAULTS: dict[str, Any] = {
+    PINGS_MEMBER_ONLY_KEY: False,
+    **{key: default for key, (default, _, _) in PINGS_MEMBER_ONLY_WORDS.items()},
+}
+KEY_TYPES[PINGS_MEMBER_ONLY_KEY] = "bool"
+KEY_TYPES.update({key: "text" for key in PINGS_MEMBER_ONLY_WORDS})
+KEY_HELP[PINGS_MEMBER_ONLY_KEY] = (
+    "whether only people with the role audit's member role (role_audit_member_role_ids) may give "
+    "themselves a ping role. off — the default — changes nothing; on keeps the Events, "
+    "raid-train and streamer roles off Discord's onboarding screen and refuses anybody the role "
+    "audit would list on /pings. Roles already worn stay, and staff can still give anybody a role"
+)
+KEY_HELP.update({key: said for key, (_, _, said) in PINGS_MEMBER_ONLY_WORDS.items()})
+TEXT_CHECKS.update(
+    {key: checked_fields(fields) for key, (_, fields, _) in PINGS_MEMBER_ONLY_WORDS.items()}
+)
+
+
 # Temporary roles (temp-roles-menu, 2026-11-13, request #17): a menu carries one end, and when
 # it comes everyone wearing the menu's roles loses them. Design: docs/info/event-roles-design.md.
 ROLEMENU_END_BUFFER_KEY = "rolemenu_end_buffer_days"
@@ -13634,6 +13680,8 @@ class SettingsStore:
             return OPTOUT_DEFAULTS[key]
         if key in SMALL_FIXES_DEFAULTS:
             return SMALL_FIXES_DEFAULTS[key]
+        if key in PINGS_MEMBER_ONLY_DEFAULTS:
+            return PINGS_MEMBER_ONLY_DEFAULTS[key]
         if key in ROLEMENU_END_DEFAULTS:
             return ROLEMENU_END_DEFAULTS[key]
         if key in ROLEMENU_STAFF_DEFAULTS:

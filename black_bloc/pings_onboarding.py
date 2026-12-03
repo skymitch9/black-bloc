@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass, field
 from typing import Any
@@ -7,6 +8,7 @@ from typing import Any
 import discord
 
 from . import pings
+from . import pings_members as members
 from .actionlog import log_action
 from .cogs.community.role_menus import get_menu
 from .logkinds import VIA_DISCORD, kind_via
@@ -88,6 +90,8 @@ NOTHING_REASON = "nothing_to_say"
 UNCHANGED_REASON = "unchanged"
 WROTE_REASON = "wrote"
 REFUSED_REASON = "refused"
+MEMBER_ONLY_REASON = "member_only"
+LOCKS_ATTR = "_pings_onboarding_locks"
 
 OPTION_TITLE_LIMIT = 100
 PROMPT_TITLE_LIMIT = 100
@@ -172,6 +176,8 @@ async def streamer_options(
 
 
 async def wanted_prompts(bot: Any, guild: Any) -> tuple[list[Wanted], int]:
+    if members.switched_on(bot, guild.id):
+        return ([], 0)
     title, streamers_title = our_titles(bot, guild.id)
     found: list[Wanted] = []
     feeds = feed_options(bot, guild)
@@ -223,6 +229,14 @@ def built(wanted: Wanted) -> discord.OnboardingPrompt:
     )
 
 
+def sync_lock(bot: Any, guild_id: int) -> asyncio.Lock:
+    found = getattr(bot, LOCKS_ATTR, None)
+    if found is None:
+        found = {}
+        setattr(bot, LOCKS_ATTR, found)
+    return found.setdefault(int(guild_id), asyncio.Lock())
+
+
 async def reconcile(
     bot: Any, guild: Any, *, by: int | None = None, via: str = VIA_DISCORD, asked: bool = False
 ) -> Result:
@@ -231,12 +245,19 @@ async def reconcile(
     `asked` marks a staff **Sync now**, which answers in words even when nothing happened; the
     sweep stays silent unless it actually wrote or Discord refused.
     """
+    async with sync_lock(bot, guild.id):
+        return await _reconcile(bot, guild, by=by, via=via, asked=asked)
+
+
+async def _reconcile(bot: Any, guild: Any, *, by: int | None, via: str, asked: bool) -> Result:
     if not managed(bot, guild.id):
         return Result(False, NOT_MANAGED_REASON, NOT_MANAGED)
     if not is_community(guild):
         return Result(False, NO_COMMUNITY_REASON, NO_COMMUNITY)
     if not getattr(bot.db, "is_connected", False):
         return Result(False, SKIPPED, NOT_MANAGED)
+    if members.switched_on(bot, guild.id):
+        return await keep_off(bot, guild, by=by, via=via, asked=asked)
     wanted, more = await wanted_prompts(bot, guild)
     titles = our_titles(bot, guild.id)
     try:
@@ -288,6 +309,42 @@ async def reconcile(
     )
 
 
+async def keep_off(bot: Any, guild: Any, *, by: int | None, via: str, asked: bool) -> Result:
+    """Members only: Black Bloc's own prompts come off the screen; nobody else's are touched."""
+    said = members.onboarding_line(bot, guild.id)
+    titles = our_titles(bot, guild.id)
+    try:
+        current = await guild.onboarding()
+    except Exception as exc:
+        return await _refused(bot, guild, exc, by=by, via=via)
+    live = list(getattr(current, "prompts", ()) or [])
+    foreign = [prompt for prompt in live if not ours(prompt, titles)]
+    taken = [str(getattr(prompt, "title", "")) for prompt in live if ours(prompt, titles)]
+    if not taken:
+        return Result(True, MEMBER_ONLY_REASON, said, foreign=len(foreign))
+    try:
+        await guild.edit_onboarding(prompts=foreign, reason=REASON)
+    except Exception as exc:
+        return await _refused(bot, guild, exc, by=by, via=via)
+    await log_action(
+        bot,
+        guild,
+        kind_via(SYNCED, via),
+        actor=by,
+        details={
+            "prompts": [],
+            "options": [],
+            "foreign_kept": len(foreign),
+            "more_on_pings": 0,
+            "asked": asked,
+            "via": via,
+            "member_only": True,
+            "removed": taken,
+        },
+    )
+    return Result(True, MEMBER_ONLY_REASON, said, wrote=True, foreign=len(foreign))
+
+
 async def _refused(
     bot: Any, guild: Any, exc: BaseException, *, by: int | None, via: str
 ) -> Result:
@@ -322,7 +379,14 @@ async def take_over(bot: Any, guild: Any, *, by: int | None, via: str) -> bool:
     return True
 
 
-def card_lines(guild: Any, result: Result, *, managed_now: bool, last: Any = None) -> list[str]:
+def card_lines(
+    guild: Any,
+    result: Result,
+    *,
+    managed_now: bool,
+    last: Any = None,
+    member_only: str | None = None,
+) -> list[str]:
     """What the staff sub-panel says: what the prompts hold, and what is NOT Black Bloc's."""
     said: list[str] = []
     if not managed_now:
@@ -331,6 +395,12 @@ def card_lines(guild: Any, result: Result, *, managed_now: bool, last: Any = Non
         said.append(CARD_NO_COMMUNITY)
     if said:
         return said
+    if member_only:
+        lines = [member_only]
+        if result.foreign:
+            lines.append(CARD_FOREIGN.format(count=result.foreign))
+        lines.append(CARD_LAST_SYNC.format(when=last) if last else CARD_NEVER_SYNCED)
+        return lines
     lines = [CARD_MANAGED.format(count=len(result.wanted))]
     for one in result.wanted:
         lines.append(

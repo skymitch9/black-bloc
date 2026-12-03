@@ -6,6 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 
 from ... import pings
+from ... import pings_members as members
 from ... import pings_onboarding as onboarding
 from ... import spotlight as spot
 from ...cogs.content.spotlight import channel_by_id, channels_for
@@ -138,10 +139,13 @@ def spotlight_listing_row(guild: Any, row: Any, held: Any) -> dict[str, Any]:
     }
 
 
-def onboarding_card(guild: Any, result: Any, *, managed: bool, last: Any) -> dict[str, Any]:
+def onboarding_card(
+    guild: Any, result: Any, *, managed: bool, last: Any, member_only: bool = False
+) -> dict[str, Any]:
     return {
         "community": onboarding.is_community(guild),
         "managed": bool(managed),
+        "member_only": bool(member_only),
         "last_synced_at": last,
         "more_on_pings": int(result.more),
         "foreign_prompts": int(result.foreign),
@@ -414,6 +418,7 @@ def build_router(bot: Any) -> APIRouter:
             result,
             managed=onboarding.managed(bot, guild.id),
             last=await onboarding.last_sync(bot, guild.id),
+            member_only=members.switched_on(bot, guild.id),
         )
 
     @router.post("/onboarding/sync")
