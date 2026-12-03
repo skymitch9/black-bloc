@@ -74,6 +74,10 @@ jobs:
         run: node site/mock/posts-hash.test.mjs
       - name: Brackets drawing
         run: node site/mock/brackets.test.mjs
+      - name: Undefined names in site scripts
+        run: node site/mock/undef.mjs
+      - name: Undefined names check
+        run: node site/mock/undef.test.mjs
 
   clock-ahead:
     runs-on: ubuntu-latest

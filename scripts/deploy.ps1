@@ -60,6 +60,10 @@ if ($env:BLACKBLOC_SKIP_GATE -eq "1") {
         cmd /c "node --input-type=module --check < `"$($js.FullName)`""
         if ($LASTEXITCODE -ne 0) { Write-Error "REFUSED: $($js.Name) does not parse as an ES module." }
     }
+    node site/mock/undef.mjs
+    if ($LASTEXITCODE -ne 0) { Write-Error "REFUSED: a site script uses a name nothing defines, or imports one its module does not export." }
+    node site/mock/undef.test.mjs
+    if ($LASTEXITCODE -ne 0) { Write-Error "REFUSED: the undefined-name check's fixtures are not green." }
     & "$PSScriptRoot/site-gate.ps1"
     node site/mock/discordmd.test.mjs
     if ($LASTEXITCODE -ne 0) { Write-Error "REFUSED: the preview renderer's fixtures are not green." }
