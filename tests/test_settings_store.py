@@ -1126,6 +1126,21 @@ async def test_every_ping_role_decision_is_a_key_the_dashboard_and_the_bot_both_
     assert store.get(7, "pings_onboarding_option_cap") == 25
 
 
+async def test_members_only_ping_picking_ships_off_with_its_words_editable(store):
+    assert KEY_TYPES["pings_member_only"] == "bool"
+    assert store.get(7, "pings_member_only") is False
+    for key in (
+        "pings_member_only_said",
+        "pings_member_only_onboarding_said",
+        "pings_member_only_unset_said",
+    ):
+        assert KEY_TYPES[key] == "text" and KEY_HELP[key]
+        assert store.get(7, key) == settings_store.PINGS_MEMBER_ONLY_DEFAULTS[key]
+    assert "{role}" in store.get(7, "pings_member_only_said")
+    with pytest.raises(settings_store.SettingError):
+        settings_store.TEXT_CHECKS["pings_member_only_said"]("Not for you, {nobody}.")
+
+
 def test_the_ping_role_choices_refuse_anything_else():
     assert coerce_value("pings_mode", "on") == "on"
     assert coerce_value("pings_fan_role_creation", "auto") == "auto"

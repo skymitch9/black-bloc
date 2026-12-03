@@ -401,3 +401,120 @@ async def test_the_last_sync_comes_off_the_log_and_never_a_second_timestamp_key(
 def test_the_no_community_refusal_says_the_fix_and_no_how_to_aside():
     assert onboarding.NO_COMMUNITY.endswith("Enable Community** first.")
     assert "is how" not in onboarding.NO_COMMUNITY
+
+
+# --- member-only picking (pings_member_only) -----------------------------------------------------
+
+
+async def a_synced_screen(bot, streamer):
+    bot.guild.prompts = [a_foreign_prompt()]
+    await pings.setup_events_role(bot, bot.guild, by=STAFF)
+    await a_followed_streamer(bot, streamer)
+    await onboarding.reconcile(bot, bot.guild, by=STAFF)
+    assert len(bot.guild.prompts) == 3
+
+
+async def test_members_only_takes_black_blocs_prompts_off_and_leaves_the_rest(bot, streamer):
+    await a_synced_screen(bot, streamer)
+    foreign = bot.guild.prompts[0]
+    await bot.store.set(GUILD, "pings_member_only", True)
+
+    result = await onboarding.reconcile(bot, bot.guild, by=STAFF, asked=True)
+
+    assert result.ok and result.wrote and result.reason == onboarding.MEMBER_ONLY_REASON
+    assert bot.guild.writes[-1] == [foreign]
+    assert "off Discord's onboarding screen" in result.message
+    found = await details(bot.db, "pings.onboarding_synced")
+    assert found["member_only"] is True and found["prompts"] == []
+    assert found["removed"] == [PINGS_ONBOARDING_TITLE, onboarding.STREAMER_PROMPT_TITLE]
+
+    writes = len(bot.guild.writes)
+    again = await onboarding.reconcile(bot, bot.guild, by=STAFF, asked=True)
+    assert again.ok and again.wrote is False and len(bot.guild.writes) == writes
+
+
+async def test_members_only_switched_back_off_puts_the_prompts_back(bot, streamer):
+    await a_synced_screen(bot, streamer)
+    await bot.store.set(GUILD, "pings_member_only", True)
+    await onboarding.reconcile(bot, bot.guild, by=STAFF)
+
+    await bot.store.set(GUILD, "pings_member_only", False)
+    back = await onboarding.reconcile(bot, bot.guild, by=STAFF)
+
+    assert back.wrote and [one.title for one in bot.guild.prompts[1:]] == [
+        PINGS_ONBOARDING_TITLE,
+        onboarding.STREAMER_PROMPT_TITLE,
+    ]
+
+
+async def test_members_only_never_writes_to_onboarding_black_bloc_does_not_manage(bot, streamer):
+    await a_synced_screen(bot, streamer)
+    writes = len(bot.guild.writes)
+    await bot.store.set(GUILD, pings.ONBOARDING_MANAGED_KEY, False)
+    await bot.store.set(GUILD, "pings_member_only", True)
+
+    result = await onboarding.reconcile(bot, bot.guild, by=STAFF, asked=True)
+
+    assert result.reason == onboarding.NOT_MANAGED_REASON
+    assert len(bot.guild.writes) == writes and len(bot.guild.prompts) == 3
+
+
+async def test_members_only_with_nothing_of_ours_on_the_screen_writes_nothing(bot):
+    bot.guild.prompts = [a_foreign_prompt()]
+    await pings.setup_events_role(bot, bot.guild, by=STAFF)
+    await bot.store.set(GUILD, "pings_member_only", True)
+
+    result = await onboarding.reconcile(bot, bot.guild, by=STAFF, asked=True)
+
+    assert result.ok and result.wrote is False and bot.guild.writes == []
+    assert result.reason == onboarding.MEMBER_ONLY_REASON and result.foreign == 1
+
+
+async def test_a_refused_member_only_write_is_a_sentence_and_one_log_row(bot, streamer):
+    await a_synced_screen(bot, streamer)
+    await bot.store.set(GUILD, "pings_member_only", True)
+    bot.guild.refuse = RuntimeError("Missing Permissions")
+
+    result = await onboarding.reconcile(bot, bot.guild, by=STAFF, asked=True)
+
+    assert result.ok is False and result.reason == onboarding.REFUSED_REASON
+    assert (await kinds(bot.db)).count("pings.onboarding_failed") == 1
+
+
+async def test_two_syncs_at_once_take_the_prompts_off_once(bot, streamer):
+    import asyncio
+
+    await a_synced_screen(bot, streamer)
+    writes = len(bot.guild.writes)
+    synced = (await kinds(bot.db)).count("pings.onboarding_synced")
+    await bot.store.set(GUILD, "pings_member_only", True)
+    read = bot.guild.onboarding
+
+    async def slow_read():
+        found = await read()
+        await asyncio.sleep(0)
+        return found
+
+    bot.guild.onboarding = slow_read
+
+    await asyncio.gather(
+        onboarding.reconcile(bot, bot.guild), onboarding.reconcile(bot, bot.guild)
+    )
+
+    assert len(bot.guild.writes) == writes + 1
+    assert (await kinds(bot.db)).count("pings.onboarding_synced") == synced + 1
+
+
+async def test_members_only_offers_nothing_for_the_screen_and_the_card_says_why(bot, streamer):
+    await pings.setup_events_role(bot, bot.guild, by=STAFF)
+    await a_followed_streamer(bot, streamer)
+    await bot.store.set(GUILD, "pings_member_only", True)
+
+    wanted, more = await onboarding.wanted_prompts(bot, bot.guild)
+    empty = onboarding.Result(True, onboarding.UNCHANGED_REASON, "", wanted=wanted, more=more)
+    lines = onboarding.card_lines(
+        bot.guild, empty, managed_now=True, member_only="Members only is on."
+    )
+
+    assert (wanted, more) == ([], 0)
+    assert lines == ["Members only is on.", onboarding.CARD_NEVER_SYNCED]

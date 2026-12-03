@@ -401,6 +401,20 @@ async def test_sync_now_refuses_once_the_managed_switch_is_off(client, sign_in, 
     assert client.get("/api/pings/onboarding").json()["managed"] is False
 
 
+async def test_the_onboarding_card_says_when_members_only_keeps_the_prompts_off(
+    client, sign_in, on, wf
+):
+    sign_in(client)
+    assert client.post("/api/pings/setup", json={}).status_code == 200
+    before = client.get("/api/pings/onboarding").json()
+
+    await on.store.set(wf.GUILD_ID, "pings_member_only", True)
+    found = client.get("/api/pings/onboarding").json()
+
+    assert before["member_only"] is False and before["prompts"] != []
+    assert found["member_only"] is True and found["prompts"] == []
+
+
 # --- a channel's ping role through the routes (info/spotlight-pings-design.md §C) -------------
 
 
