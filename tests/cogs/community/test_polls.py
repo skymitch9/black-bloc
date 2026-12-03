@@ -2931,6 +2931,18 @@ async def test_with_no_poll_channel_the_draft_still_opens_where_it_was_run(cog, 
     assert pressed.response.modals[0].draft.channel_id == TEST_CHANNEL
 
 
+async def test_the_where_select_is_left_unchosen_when_poll_was_run_outside_a_text_channel(
+    cog, bot, lead
+):
+    bot.guild.get_channel(TEST_CHANNEL).type = discord.ChannelType.public_thread
+    opened, draft = await fresh_draft(cog, bot, lead)
+
+    select = next(
+        item for item in card_view(opened).children if isinstance(item, discord.ui.ChannelSelect)
+    )
+    assert select.default_values == [] and draft.channel_id == TEST_CHANNEL
+
+
 async def test_the_where_select_shows_what_the_draft_is_aimed_at(cog, bot, lead):
     opened, draft = await fresh_draft(cog, bot, lead)
 

@@ -1265,7 +1265,7 @@ export const LABELS = {
   poll_who_can_create: 'Who may start a poll',
   poll_review_mode: 'Whether staff see a poll before it runs',
   poll_default_hours: 'How long a poll runs when nobody says',
-  poll_channel_id: 'Where a poll is posted',
+  poll_channel_id: 'Where a dashboard poll is posted',
   poll_ping_role_id: 'Who is pinged about a poll',
   poll_reminder_minutes: 'How long before closing the last call goes out',
   poll_auto_thread: 'Whether a poll opens a thread to argue in',

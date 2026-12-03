@@ -2252,6 +2252,15 @@ def preview_embed(
     return embed
 
 
+def pickable(guild: Any, channel_id: Any) -> Any:
+    """The channel id when the Where select may show it as chosen: a text channel only."""
+    find = getattr(guild, "get_channel_or_thread", None) or guild.get_channel
+    home = find(int(channel_id)) if channel_id else None
+    if home is None or getattr(home, "type", discord.ChannelType.text) != discord.ChannelType.text:
+        return None
+    return channel_id
+
+
 class PreviewView(PollPanel):
     def __init__(
         self,
@@ -2264,6 +2273,7 @@ class PreviewView(PollPanel):
         saved: bool = False,
         resumed: bool = False,
         picking: bool = True,
+        where: Any = None,
     ) -> None:
         super().__init__(minutes)
         self.draft = draft
@@ -2277,7 +2287,7 @@ class PreviewView(PollPanel):
         self.add_item(StartOverButton())
         self.add_item(GiveUpButton())
         if picking:
-            self.add_item(DraftChannelSelect(draft.channel_id))
+            self.add_item(DraftChannelSelect(where))
         self.add_item(DraftRoleSelect())
         self.add_item(ThreadToggle(draft.thread))
         if saving and not draft.repeating:
@@ -2321,6 +2331,7 @@ async def render_preview(
         saved=saved,
         resumed=from_saved,
         picking=may_create(bot.store, guild.id, interaction.user),
+        where=pickable(guild, draft.channel_id),
     )
     retire(previous)
     view.message = await interaction.edit_original_response(
