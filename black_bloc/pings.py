@@ -895,6 +895,8 @@ OWN_DROP = "own_drop"
 LIST_OUT = "list_out"
 LIST_IN = "list_in"
 REFRESH = "refresh"
+PAGE_BACK = "page_back"
+PAGE_ON = "page_on"
 BACK = "back"
 STREAMERS = "streamers"
 SETUP = "setup"
@@ -952,6 +954,8 @@ class PanelState(NamedTuple):
     unfollowed: int
     listed: str = LISTED_NEVER
     guest: bool = False
+    page: int = 1
+    pages: int = 1
 
 
 MEMBER_ROW = 2
@@ -981,6 +985,8 @@ LIST_OUT_MOVE = PanelMove(
 )
 LIST_IN_MOVE = PanelMove(LIST_IN, "Put me back on the list", "success")
 REFRESH_MOVE = PanelMove(REFRESH, "Refresh")
+PAGE_BACK_MOVE = PanelMove(PAGE_BACK, "‹ Previous")
+PAGE_ON_MOVE = PanelMove(PAGE_ON, "Next ›")
 BACK_MOVE = PanelMove(BACK, "Back")
 STREAMERS_MOVE = PanelMove(STREAMERS, "Streamers…", row=3)
 SETUP_MOVE = PanelMove(SETUP, "Set up the Events role", row=3)
@@ -1013,6 +1019,8 @@ PANEL_MOVES = (
     OWN_DROP_MOVE,
     LIST_OUT_MOVE,
     LIST_IN_MOVE,
+    PAGE_BACK_MOVE,
+    PAGE_ON_MOVE,
     REFRESH_MOVE,
     BACK_MOVE,
     *STAFF_MOVES,
@@ -1239,6 +1247,10 @@ def panel_buttons(state: PanelState, *, staff: bool = False) -> tuple[PanelMove,
         mine.append(LIST_OUT_MOVE)
     elif state.listed == LISTED_OFF and state.mode_on:
         mine.append(LIST_IN_MOVE)
+    if state.page > 1:
+        mine.append(PAGE_BACK_MOVE)
+    if state.page < state.pages:
+        mine.append(PAGE_ON_MOVE)
     mine.append(REFRESH_MOVE)
     found = packed(mine, MEMBER_ROW)
     if staff:

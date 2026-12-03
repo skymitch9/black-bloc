@@ -1719,7 +1719,125 @@ async def test_a_capped_select_never_sends_a_member_to_a_screen_members_only_emp
 
     _embed, view = await build_panel(bot, bot.guild, fan)
 
-    assert picker(view, FollowPick).placeholder == "25 of 30"
+    assert "onboarding" not in picker(view, FollowPick).placeholder
+    assert picker(view, FollowPick).placeholder == "Follow a streamer… — 1 of 2"
+
+
+# --- every listed streamer is reachable while members only is on ---------------------------------
+
+
+def option_values(view):
+    return [one.value for one in picker(view, FollowPick).options]
+
+
+async def many_streamers(bot, count):
+    for spot in range(count):
+        await a_streamer(bot, FakeMember(bot.guild, 5000 + spot, f"streamer{spot:02d}"))
+
+
+async def test_a_member_pages_through_every_listed_streamer_while_members_only_is_on(bot, fan):
+    await many_streamers(bot, 60)
+    await members_only(bot)
+    fan.roles = [bot.guild.get_role(MEMBER_ROLE)]
+    staff_is(bot, False)
+
+    _embed, view = await build_panel(bot, bot.guild, fan)
+    seen = [option_values(view)]
+    assert "‹ Previous" not in labels(view) and "Next ›" in labels(view)
+    for _ in range(2):
+        turned = FakeInteraction(bot, fan)
+        await button(view, "Next ›").callback(turned)
+        view = turned.view
+        seen.append(option_values(view))
+
+    assert [len(one) for one in seen] == [25, 25, 10]
+    assert sorted(sum(seen, [])) == sorted(str(5000 + spot) for spot in range(60))
+    assert picker(view, FollowPick).placeholder == "Follow a streamer… — 3 of 3"
+    assert "Next ›" not in labels(view) and "‹ Previous" in labels(view)
+
+    back = FakeInteraction(bot, fan)
+    await button(view, "‹ Previous").callback(back)
+    assert option_values(back.view) == seen[1] and back.view.page == 2
+
+
+async def test_following_from_a_later_page_comes_back_to_that_page(bot, fan):
+    await many_streamers(bot, 30)
+    await members_only(bot)
+    fan.roles = [bot.guild.get_role(MEMBER_ROLE)]
+    staff_is(bot, False)
+    _embed, view = await build_panel(bot, bot.guild, fan, page=2)
+    pick = picker(view, FollowPick)
+    chosen = pick.options[0].value
+    pick._values = [chosen]
+
+    followed = FakeInteraction(bot, fan)
+    await pick.callback(followed)
+
+    assert followed.view.page == 2 and chosen not in option_values(followed.view)
+    again = await build_panel(bot, bot.guild, fan, page=9)
+    assert again[1].page == 2
+
+
+async def test_with_the_switch_off_the_capped_select_is_exactly_as_before(bot, fan):
+    await many_streamers(bot, 60)
+    fan.roles = [bot.guild.add_role(FakeRole(MEMBER_ROLE, "Member"))]
+    staff_is(bot, False)
+
+    _embed, view = await build_panel(bot, bot.guild, fan, page=2)
+    _embed, first = await build_panel(bot, bot.guild, fan)
+
+    assert view.page == 1 and len(option_values(view)) == 25
+    assert option_values(view) == option_values(first)
+    assert picker(view, FollowPick).placeholder == (
+        "25 of 60 — the rest are on Discord's onboarding screen"
+    )
+    assert "Next ›" not in labels(view) and "‹ Previous" not in labels(view)
+
+
+async def test_the_fullest_paged_staff_panel_fits_discords_component_limits(bot, streamer, lead):
+    """Every member move, both page buttons, the six staff moves and the site link: 15 buttons
+    under two selects, which is exactly Discord's five rows."""
+    import discord
+
+    await many_streamers(bot, 60)
+    for spot in range(30):
+        await a_fan_role(bot, FakeMember(bot.guild, 7000 + spot, "x" * 120))
+    golive = bot.guild.add_role(FakeRole(71, "Go live"))
+    events = bot.guild.add_role(FakeRole(72, "Events"))
+    raid = bot.guild.add_role(FakeRole(73, "Raid"))
+    await bot.store.set(GUILD, "golive_ping_role_id", golive.id)
+    await bot.store.set(GUILD, "events_ping_role_id", events.id)
+    await bot.store.set(GUILD, "raidtrain_ping_role_id", raid.id)
+    await members_only(bot)
+    await a_streamer(bot, lead)
+    lead.roles = [bot.guild.get_role(MEMBER_ROLE)] + [
+        bot.guild.get_role(int(row["role_id"]))
+        for row in await helpers.all_fan_roles(bot.db, GUILD)
+    ]
+    staff_is(bot)
+
+    _embed, view = await build_panel(bot, bot.guild, lead, page=2)
+
+    buttons = [one for one in view.children if isinstance(one, discord.ui.Button)]
+    selects = [one for one in view.children if isinstance(one, discord.ui.Select)]
+    assert "‹ Previous" in labels(view) and "Next ›" in labels(view)
+    assert "Start my own ping role" in labels(view)
+    assert "Take me off the streamer list" in labels(view)
+    assert len(buttons) == 15 and len(selects) == 2
+    rows = {}
+    for one in view.children:
+        rows.setdefault(one.row, []).append(one)
+    assert set(rows) <= {0, 1, 2, 3, 4}
+    for row, items in rows.items():
+        width = sum(5 if isinstance(one, discord.ui.Select) else 1 for one in items)
+        assert width <= 5, row
+    for pick in selects:
+        assert 1 <= len(pick.options) <= 25
+        assert all(len(one.label) <= 100 and len(one.value) <= 100 for one in pick.options)
+        assert len(pick.placeholder) <= 150
+    ids = [one.custom_id for one in view.children if getattr(one, "custom_id", None)]
+    assert len(ids) == len(set(ids))
+    assert all(len(one.label) <= 80 for one in buttons)
 
 
 async def test_staff_are_warned_when_members_only_cannot_touch_onboarding(bot, lead):

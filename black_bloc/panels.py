@@ -158,6 +158,18 @@ def capped_placeholder(
     return pick
 
 
+def page_count(total: int, size: int) -> int:
+    return max(1, -(-int(total or 0) // size))
+
+
+def wanted_page(page: Any, pages: int) -> int:
+    try:
+        asked = int(page or 1)
+    except (TypeError, ValueError):
+        asked = 1
+    return max(1, min(asked, pages))
+
+
 def option_label(
     ident: Any, status: Any, text: Any, limit: int = SELECT_OPTION_LIMIT
 ) -> str:

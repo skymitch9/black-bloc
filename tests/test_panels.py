@@ -724,3 +724,10 @@ def test_no_cog_writes_its_own_copy_of_a_library_helper():
     """`golive.db_up` was byte-identical to `panels.db_up` until this test existed."""
     copies = {name: sorted(_modules_defining(name) - {LIBRARY}) for name in UNCOPYABLE}
     assert {name: found for name, found in copies.items() if found} == {}
+
+
+def test_paging_counts_whole_pages_and_clamps_a_page_that_is_not_there():
+    from black_bloc.panels import page_count, wanted_page
+
+    assert [page_count(total, 25) for total in (0, 1, 25, 26, 60)] == [1, 1, 1, 2, 3]
+    assert [wanted_page(asked, 3) for asked in (None, "x", 0, 2, 9)] == [1, 1, 1, 2, 3]
