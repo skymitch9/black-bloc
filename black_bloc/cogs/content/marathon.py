@@ -533,6 +533,47 @@ async def delete_pairing(db: Any, pairing_id: int) -> bool:
     return cur.rowcount > 0
 
 
+async def baf_names_of(db: Any, guild_id: int) -> list[Any]:
+    cur = await db.conn.execute(
+        "SELECT * FROM marathon_baf_names WHERE guild_id = ? ORDER BY runner_name, id",
+        (int(guild_id),),
+    )
+    return list(await cur.fetchall())
+
+
+async def baf_name_by_id(db: Any, guild_id: int, name_id: Any) -> Any:
+    try:
+        wanted = int(name_id)
+    except (TypeError, ValueError):
+        return None
+    cur = await db.conn.execute(
+        "SELECT * FROM marathon_baf_names WHERE id = ? AND guild_id = ?", (wanted, int(guild_id))
+    )
+    return await cur.fetchone()
+
+
+async def insert_baf_name(db: Any, guild_id: int, runner_name: str, added_by: Any) -> int:
+    cur = await db.conn.execute(
+        "INSERT OR IGNORE INTO marathon_baf_names(guild_id, runner_name, added_by, added_at) "
+        "VALUES (?, ?, ?, ?)",
+        (int(guild_id), mt.runner_key(runner_name), added_by, now_iso()),
+    )
+    await db.conn.commit()
+    if cur.rowcount:
+        return int(cur.lastrowid)
+    found = await db.conn.execute(
+        "SELECT id FROM marathon_baf_names WHERE guild_id = ? AND runner_name = ?",
+        (int(guild_id), mt.runner_key(runner_name)),
+    )
+    return int((await found.fetchone())["id"])
+
+
+async def delete_baf_name(db: Any, name_id: int) -> bool:
+    cur = await db.conn.execute("DELETE FROM marathon_baf_names WHERE id = ?", (int(name_id),))
+    await db.conn.commit()
+    return cur.rowcount > 0
+
+
 def usernames_of(guild: Any) -> dict[str, int]:
     return {
         str(member.name).lower(): int(member.id)
@@ -3940,6 +3981,10 @@ __all__ = [
     "mark_done",
     "mark_live",
     "mark_upcoming",
+    "baf_name_by_id",
+    "baf_names_of",
+    "delete_baf_name",
+    "insert_baf_name",
     "pair_runner",
     "pairings_of",
     "post_board",
