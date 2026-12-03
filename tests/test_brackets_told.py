@@ -9,7 +9,7 @@ from black_bloc import brackets_sets as sets
 from black_bloc import brackets_store as store_
 from black_bloc import brackets_thread as thread_
 from black_bloc import brackets_told as told_
-from tests.test_brackets_moves import ADA, BEA, GUILD, TO, rows, who
+from tests.test_brackets_moves import ADA, BEA, CY, GUILD, TO, entrant_id, rows, who
 from tests.test_brackets_thread import bot, created, guild, mode, moved, running
 
 RECORDED = (
@@ -204,3 +204,48 @@ async def test_a_dm_that_cannot_be_worked_out_never_undoes_the_result(bot, guild
     current = await store_.bracket(bot.db, await store_.tournament(bot.db, GUILD, tid))
     assert current.matches["W1-1"].state == "complete"
     assert dms(guild, ADA) == []
+
+
+def said_for(template, key, **parts):
+    return template.replace("W1-1", key).format(**parts)
+
+
+async def reported_set(bot, guild, tid, key, a, b, actor=TO):
+    outcome = await sets.report(bot, guild, who(guild, actor), tid, key, a, b)
+    assert outcome.ok, outcome.message
+    await thread_.tell_report(bot, guild, outcome, who(guild, actor))
+    return outcome
+
+
+async def test_a_correction_that_reseats_a_later_set_never_tells_its_new_players_about_the_old_game(
+    bot, guild
+):
+    await mode(bot, "on")
+    tid = await running(bot, guild, ADA, BEA, CY, 40, format="single", best_of=3, best_of_finals=5)
+    current = await store_.bracket(bot.db, await store_.tournament(bot.db, GUILD, tid))
+    seats = {key: (one.slot_a, one.slot_b) for key, one in current.matches.items()}
+    ada, bea = (await entrant_id(bot, tid, ADA)), (await entrant_id(bot, tid, BEA))
+    cy, p40 = (await entrant_id(bot, tid, CY)), (await entrant_id(bot, tid, 40))
+    assert set(seats["W1-1"]) == {ada, p40} and set(seats["W1-2"]) == {bea, cy}
+
+    await reported_set(bot, guild, tid, "W1-1", *score_for(seats["W1-1"], ada, 2, 0))
+    await reported_set(bot, guild, tid, "W1-2", *score_for(seats["W1-2"], bea, 2, 0))
+    final = await store_.bracket(bot.db, await store_.tournament(bot.db, GUILD, tid))
+    w21 = (final.matches["W2-1"].slot_a, final.matches["W2-1"].slot_b)
+    await reported_set(bot, guild, tid, "W2-1", *score_for(w21, ada, 3, 1))
+    await reported_set(bot, guild, tid, "W1-1", *score_for(seats["W1-1"], p40, 2, 0))
+    reseated = await store_.bracket(bot.db, await store_.tournament(bot.db, GUILD, tid))
+    w21 = (reseated.matches["W2-1"].slot_a, reseated.matches["W2-1"].slot_b)
+    assert set(w21) == {p40, bea}
+    ada_before = list(dms(guild, ADA))
+
+    await reported_set(bot, guild, tid, "W2-1", *score_for(w21, bea, 3, 0))
+
+    wanted = said_for(RECORDED, "W2-1", winner="Bea", score="3–0")
+    assert dms(guild, 40)[-1] == wanted
+    assert dms(guild, BEA)[-1] == wanted
+    assert dms(guild, ADA) == ada_before
+
+
+def score_for(seats, winner, high, low):
+    return (high, low) if seats[0] == winner else (low, high)

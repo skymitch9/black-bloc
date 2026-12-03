@@ -21,6 +21,14 @@ def result_of(match: Any) -> list[Any]:
     return [match.winner, match.score_a, match.score_b, match.forfeit]
 
 
+def seats_of(match: Any) -> list[Any]:
+    return [match.slot_a, match.slot_b]
+
+
+def mark_of(match: Any, said: str) -> str:
+    return json.dumps({"result": result_of(match), "said": said, "seats": seats_of(match)})
+
+
 def by_name(actor: Any) -> str:
     found = getattr(actor, "display_name", None) or getattr(actor, "name", None)
     return str(found) if found else f"<@{getattr(actor, 'id', '')}>"
@@ -53,19 +61,19 @@ async def claimed(
     if before.state == COMPLETE and result_of(before) == now:
         return None
     last = stored(await store_.told(bot.db, row["id"], after.key))
+    if last.get("seats") != seats_of(after):
+        last = {}
     if before.state == COMPLETE:
         was = was_said
     elif last and last.get("result") != now:
         was = last.get("said")
     else:
         was = None
-    await store_.set_told(
-        bot.db, row["id"], after.key, json.dumps({"result": now, "said": said})
-    )
+    await store_.set_told(bot.db, row["id"], after.key, mark_of(after, said))
     fields = {"set": after.key, "result": said, "by": by_name(actor)}
     if was:
         return {"dm": CHANGED, "users": player_ids(after, people), **fields, "was": was}
     return {"dm": REPORTED, "users": player_ids(after, people), **fields}
 
 
-__all__ = ["CHANGED", "REPORTED", "claimed"]
+__all__ = ["CHANGED", "REPORTED", "claimed", "mark_of"]
