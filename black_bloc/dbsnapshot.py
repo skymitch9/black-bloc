@@ -1,12 +1,13 @@
 """Consistent snapshot of the live database, for the nightly backup pull."""
 
 import sqlite3
+from pathlib import Path
 
 from .config import load_settings
 
 
 def snapshot(source: str, target: str) -> None:
-    live = sqlite3.connect(source)
+    live = sqlite3.connect(f"{Path(source).resolve().as_uri()}?mode=ro", uri=True)
     copy = sqlite3.connect(target)
     try:
         live.backup(copy)
