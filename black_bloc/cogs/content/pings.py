@@ -279,7 +279,13 @@ async def build_panel(bot: Any, guild: Any, actor: Any) -> tuple[discord.Embed, 
     if state.mode_on and not state.guest and (spare or spare_channels):
         view.add_item(
             FollowPick(
-                guild, spare, adding=True, row=0, staff=staff, channels=spare_channels
+                guild,
+                spare,
+                adding=True,
+                row=0,
+                staff=staff,
+                channels=spare_channels,
+                onboarding_open=not members.switched_on(bot, guild.id),
             )
         )
     if worn:
@@ -1134,6 +1140,12 @@ def role_option(guild: Any, row: Any) -> discord.SelectOption:
     )
 
 
+def capped_words(*, staff: bool, onboarding_open: bool) -> str:
+    if staff:
+        return pings.STREAMERS_CAPPED
+    return pings.STREAMERS_CAPPED_MEMBER if onboarding_open else pings.STREAMERS_CAPPED_PLAIN
+
+
 class FollowPick(discord.ui.Select):
     """Follow is over the LIST, stop-following over the ROLES worn; P10 caps both at 25."""
 
@@ -1146,6 +1158,7 @@ class FollowPick(discord.ui.Select):
         row: int,
         staff: bool = False,
         channels: Any = (),
+        onboarding_open: bool = True,
     ) -> None:
         options = (
             [
@@ -1166,7 +1179,7 @@ class FollowPick(discord.ui.Select):
                 len(shown),
                 len(options),
                 pick=FOLLOW_PLACEHOLDER if adding else UNFOLLOW_PLACEHOLDER,
-                capped=pings.STREAMERS_CAPPED if staff else pings.STREAMERS_CAPPED_MEMBER,
+                capped=capped_words(staff=staff, onboarding_open=onboarding_open),
             ),
             options=shown,
             min_values=1,

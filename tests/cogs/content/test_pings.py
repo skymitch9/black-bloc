@@ -1708,3 +1708,15 @@ async def test_switching_members_only_either_way_resyncs_onboarding_once(cog, bo
     await bot.store.set(GUILD, "pings_mode", "on", by=STAFF)
 
     assert calls == [(GUILD, STAFF), (GUILD, STAFF)]
+
+
+async def test_a_capped_select_never_sends_a_member_to_a_screen_members_only_emptied(bot, fan):
+    for spot in range(30):
+        await a_streamer(bot, FakeMember(bot.guild, 5000 + spot, f"streamer{spot:02d}"))
+    await members_only(bot)
+    fan.roles = [bot.guild.get_role(MEMBER_ROLE)]
+    staff_is(bot, False)
+
+    _embed, view = await build_panel(bot, bot.guild, fan)
+
+    assert picker(view, FollowPick).placeholder == "25 of 30"

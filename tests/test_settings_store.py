@@ -2177,7 +2177,7 @@ def golive_page_keys() -> list[str]:
     )
 
 
-def test_the_golive_page_still_draws_ninety_six_keys():
+def test_the_golive_page_still_draws_ninety_two_keys():
     """The number the placement fixture in site/mock/golive-join.test.mjs is written against.
     A key added to one of these namespaces has to be added there too, or it lands in the
     Everything else catch-all with nobody noticing."""

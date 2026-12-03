@@ -1502,7 +1502,8 @@ function warningsFor(golive, onboarding) {
   const lines = [];
   const events = golive.find((one) => one.key === PING_KEY);
   if (!events || !events.value) lines.push(NO_EVENTS_ROLE);
-  if (onboarding && onboarding.managed && onboarding.community && !onboarding.last_synced_at) {
+  if (onboarding && onboarding.managed && onboarding.community && !onboarding.member_only
+    && !onboarding.last_synced_at) {
     lines.push(ONBOARDING_DRIFTED);
   }
   return lines;

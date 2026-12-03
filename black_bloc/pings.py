@@ -847,6 +847,7 @@ LIST_YOURS_OFF = (
 )
 STREAMERS_CAPPED = "{shown} of {total} — the rest are on the dashboard's Go-live tab"
 STREAMERS_CAPPED_MEMBER = "{shown} of {total} — the rest are on Discord's onboarding screen"
+STREAMERS_CAPPED_PLAIN = "{shown} of {total}"
 FANS_OFF_NONE = "You have no ping role, so there was nothing to take away."
 STREAMER_LIST_EMPTY = (
     "Black Bloc has not seen anybody streaming here yet, so the streamer list is empty. Nobody "
