@@ -1290,7 +1290,10 @@ def test_every_registry_key_is_reachable_from_the_panel_as_well_as_the_dashboard
 
     opened = {key for group in groups() for key in keys_in(group)}
 
-    assert settings_store.SITE_ONLY_KEYS == {"marathon_optout_role_ids"}
+    assert settings_store.SITE_ONLY_KEYS == {
+        "marathon_optout_role_ids",
+        "marathon_optout_except_role_ids",
+    }
     assert opened == set(KEY_TYPES) - settings_store.SITE_ONLY_KEYS
     assert {key for key in opened if not has_editor(key)} == {"automod_rules"}
     assert "request_channel_moves" in opened and "request_review_by_other" in opened
@@ -3159,12 +3162,12 @@ def test_the_member_rule_keys_are_a_blank_roles_list_and_a_word_with_a_role():
     assert default == "not BaF (no {role} role)" and takes == ("role",)
 
 
-def test_the_except_key_is_a_blank_roles_list_reachable_off_the_site_too():
+def test_the_except_key_is_a_blank_roles_list_on_the_website_only():
     key = settings_store.MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY
     assert key == "marathon_optout_except_role_ids"
     assert settings_store.KEY_TYPES[key] == "roles" and settings_store.KEY_HELP.get(key)
     assert settings_store.MARATHON_SETTINGS[key][1] == []
-    assert key not in settings_store.SITE_ONLY_KEYS
+    assert key in settings_store.SITE_ONLY_KEYS
 
 
 async def test_every_word_of_the_raid_train_resize_is_a_text_key_with_its_own_checks(store):

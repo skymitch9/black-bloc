@@ -7907,7 +7907,7 @@ MARATHON_BAF_OVERRIDE_NO_REASON_KEY = "marathon_baf_override_no_reason_word"
 MARATHON_BAF_OVERRIDE_NEEDS_REASON_KEY = "marathon_baf_override_needs_reason_said"
 MARATHON_OVERRIDE_CLEARED_BY_OPTOUT_KEY = "marathon_override_cleared_by_optout_said"
 MARATHON_ANNOUNCE_WHY_OPTOUT_KEY = "marathon_announce_why_optout"
-SITE_ONLY_KEYS = frozenset({MARATHON_OPTOUT_ROLE_IDS_KEY})
+SITE_ONLY_KEYS = frozenset({MARATHON_OPTOUT_ROLE_IDS_KEY, MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY})
 SITE_ONLY_SAID = (
     "**{key}** is changed on the Black Bloc website only, so nothing was changed. Open the "
     "Settings page on the site to change it."
