@@ -36,7 +36,7 @@ DMs until the staged cutover (per-feature shadow → watch → on) completes.
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
+pip install -e ".[dev]" -c constraints.txt
 Copy-Item .env.example .env      # then fill in DISCORD_TOKEN and DEV_GUILD_ID
 pytest                           # ~2.6k tests, no network needed (CI runs them on every push)
 python -m black_bloc

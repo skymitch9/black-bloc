@@ -3,6 +3,7 @@
 > **Audience:** Claude sessions and the owner. **Status:** TRACKED (owner,
 > 2026-08-31 — was local-only until then; secret NAMES only).
 > Last verified: **2026-12-03 — the undefined-name check added to the three gate descriptions only** (branch `gate-undef`: `deploy.ps1`, `deploy.yml`, the order table; read against those files at that branch). ⚠️ No gate has run it through `deploy.ps1` or `deploy.yml` yet; nothing else re-read.
+> Last verified: **2026-12-03 — ONE section added only**, *Changing a pinned version* (branch `lockfile`, not merged or deployed when written). ⚠️ Nothing else on this page re-read.
 > Before that, **2026-10-09 22:1x — ONE gotcha added only**, at the v221 docs ritual: *a release named by a hash*, above the stale-mock gotcha (from the v221 deploy; `release.json` at `c045acbc` read). ⚠️ Nothing else re-read.
 > Before that, **2026-09-25 19:3x — ONE gotcha added only**, at the v166 docs ritual: *flyctl can lose its login mid-day*, above *Every later deploy* (from `deploys.log`'s v166 line and the conductor's 19:1x `flyctl auth whoami` read recorded in `TODO.md` at `9b84b06e`). ⚠️ NOT known: why the token vanished; nothing else re-read.
 > Before that, **2026-09-23 16:2x — ONE gotcha added only**, at the v162 docs ritual: the dirty-tree refusal of the first v162 launch, under *Where `release.json` is written* (from `deploys.log`'s v162 line). ⚠️ Nothing else re-read.
@@ -339,6 +340,41 @@ skips the gate.
 **Never run the bot locally while the Fly machine is up** - two instances
 answer every command twice. Pause Fly first: `flyctl machine stop 85e744c4d959d8
 --app black-bloc`, then `... start` after.
+
+## Changing a pinned version — `constraints.txt` (2026-12-03)
+
+**The rule a bump must end on:** every line `pip freeze --all` prints in the runtime image, except `black-bloc` and `pip`, is in `constraints.txt` at the same version; run the same freeze in the mirror image (`docker run --rm black-bloc-ci:<tag> python -m pip freeze --all`) for the dev lines. The lock was taken from the live machine on 2026-12-03 after v284 (45 runtime packages).
+
+`pyproject.toml` says which versions the code is compatible with (ranges); `constraints.txt` says which ones
+are INSTALLED (exact `==` pins, 60 lines). The `Dockerfile` installs with `-c constraints.txt` on a base image
+pinned by digest; `ci.yml`, `deploy.yml`'s gate and `Dockerfile.ci` (the CI mirror) install
+`pip install -e ".[dev]" -c constraints.txt`, and `deploy.yml`'s deploy job `pip install -e . -c constraints.txt`. A deploy of unchanged pins ships the same Python packages as the
+release before it; nothing moves until this file does. Versions only, no hashes (`--require-hashes` cannot
+cover the local `.` / `-e .` install in the same command).
+
+Not in the file: `pip` itself (fixed by the base image digest — 25.0.1 today — a constraint would not change it), the `setuptools` that builds the bot's own
+wheel (pip's build isolation does not read `-c`; it is not in the running image), and the apt package
+`libopus0` (follows Debian's point releases).
+
+**Change one version on purpose**
+
+1. Edit its `name==version` line (and the range in `pyproject.toml` if the new version is outside it).
+2. Build and resolve on Linux, never by hand-editing the transitive lines: the CI mirror rebuilds its image by
+   itself when `constraints.txt` changes (its tag hashes the file). If pip refuses with *ResolutionImpossible*,
+   the new version needs a newer dependency — bump that line too, or regenerate (below).
+3. Test: the CI mirror green (`docs/access/ci-mirror.md`), then `pip check` and `pip freeze --all` inside a build
+   of the runtime `Dockerfile`; the freeze must equal `constraints.txt`'s runtime lines plus `black-bloc` and
+   `pip`. A dependency that appears in the freeze and not in the file was not pinned: add it.
+4. Deploy the usual way. Afterwards, `flyctl ssh console --app black-bloc -C "python3 -m pip freeze --all"`
+   and compare with the file — same rule as step 3.
+
+**Regenerate the whole file** (a deliberate upgrade of everything): in a container of the `Dockerfile`'s base
+digest, from a `git archive` of the branch, run `pip install -e ".[dev]"` WITHOUT `-c`, then
+`pip freeze --all --exclude-editable --exclude pip`. That output plus the `colorama` line (Windows-only, a
+`pytest` dependency the Linux resolve never shows) and the header line is the new file. Then steps 3–4.
+
+**Bump the base image**: `docker buildx imagetools inspect python:3.12-slim` prints the index digest; put it
+in the `Dockerfile`'s `FROM`. Stay on 3.12 — `KNOWN_ISSUES.md` KI-31 (`audioop` is gone in 3.13).
 
 ## Useful
 

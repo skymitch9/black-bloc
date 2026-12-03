@@ -25,7 +25,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $hash = (Get-FileHash -Algorithm SHA256 (Join-Path $repo "pyproject.toml")).Hash.Substring(0, 12).ToLower()
-$dockerfileHash = (Get-FileHash -Algorithm SHA256 (Join-Path $repo "Dockerfile.ci")).Hash.Substring(0, 4).ToLower()
+$dockerfileHash = ((Get-FileHash -Algorithm SHA256 (Join-Path $repo "Dockerfile.ci")).Hash.Substring(0, 4) + (Get-FileHash -Algorithm SHA256 (Join-Path $repo "constraints.txt")).Hash.Substring(0, 4)).ToLower()
 $image = "black-bloc-ci:$hash$dockerfileHash"
 docker image inspect $image 2>$null | Out-Null
 if ($Rebuild -or $LASTEXITCODE -ne 0) {

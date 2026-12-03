@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import sys
 
+import aiohttp
 import discord
 from discord.ext import commands
 
@@ -11,6 +12,7 @@ from .config import ConfigError
 EXIT_CONFIG = 2
 EXIT_LOGIN = 3
 EXIT_RESTART = 4
+EXIT_NETWORK = 5
 
 LOGIN_FAILURE = (
     "black-bloc: Discord rejected DISCORD_TOKEN. Reset it in the Developer Portal "
@@ -20,6 +22,10 @@ PRIVILEGED_INTENTS = (
     "black-bloc: the Members / Message Content / Presence intents are not enabled "
     "for this application. Developer Portal -> Bot -> Privileged Gateway Intents -> "
     "turn them on, then start again (docs/access/setup.md section 2)."
+)
+NO_NETWORK = (
+    "black-bloc: could not reach Discord ({error}). Check this machine's network and DNS "
+    "(can it resolve discord.com?) and https://discordstatus.com, then start again."
 )
 
 
@@ -44,4 +50,7 @@ def run(bot: commands.Bot, token: str) -> int:
     except discord.PrivilegedIntentsRequired:
         print(PRIVILEGED_INTENTS, file=sys.stderr)
         return EXIT_LOGIN
+    except aiohttp.ClientConnectionError as exc:
+        print(NO_NETWORK.format(error=exc), file=sys.stderr)
+        return EXIT_NETWORK
     return 0
