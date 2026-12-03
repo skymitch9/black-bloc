@@ -688,9 +688,7 @@ async def test_what_black_bloc_last_wrote_comes_off_its_own_log_row(bot, streame
     ("given", "found"),
     [("null", None), ("[1]", None), ("{}", ()), ('{"prompts": "Pings?"}', ())],
 )
-async def test_a_sync_row_whose_details_are_not_a_record_of_titles_reads_as_none(
-    bot, given, found
-):
+async def test_a_sync_row_whose_details_are_not_a_record_of_titles_reads_as_none(bot, given, found):
     await bot.db.conn.execute(
         "INSERT INTO action_log(guild_id, at, kind, details) VALUES (?, ?, ?, ?)",
         (GUILD, "2026-12-03T00:00:00+00:00", "pings.onboarding_synced", given),
