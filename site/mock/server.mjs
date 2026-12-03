@@ -1361,6 +1361,7 @@ const SETTING_SPECS = [
   ["marathon_announce_opted_out_said", "text", "**{name}** is opted out of **{marathon}**'s public posts: no reminders and no highlight. A highlight of theirs that was up is taken down.", "**{name}** is opted out of **{marathon}**'s public posts: no reminders and no highlight. A highlight of theirs that was up is taken down.", "what staff are told once a person is opted out of a marathon's public posts. It takes {name} {marathon}"],
   ["marathon_announce_opted_in_said", "text", "**{name}** is back in **{marathon}**'s public posts from the next reminder mark.", "**{name}** is back in **{marathon}**'s public posts from the next reminder mark.", "what staff are told once a person is opted back in to a marathon's public posts. It takes {name} {marathon}"],
   ["marathon_optout_role_ids", "roles", ["900000000000000011"], [], "roles whose holders are NOT BaF in marathons: a member wearing one is never matched as ours — no BaF mark, no staff-thread runner post, never the reason a Hotfix show is tracked, no public post — unless staff count them as BaF anyway on the site. Changed on the website only. none by default"],
+  ["marathon_optout_except_role_ids", "roles", [], [], "roles that outrank marathon_optout_role_ids: a member wearing one of these is not left out of BaF by an opt-out role (the member rule still applies). Blank turns the rule off. none by default"],
   ["marathon_member_role_ids", "roles", [], [], "roles a member must wear to be BaF in marathons while they wear a timed role (the role menu's timed list): a timed-role holder wearing none of these is never matched as ours unless staff count them as BaF anyway. Someone with no timed role is not affected. Blank turns the rule off. none by default"],
   ["marathon_not_baf_member_word", "text", "not BaF (no {role} role)", "not BaF (no {role} role)", "what the site's People card and the Members page's Opted out list say about someone a marathon would match who wears a timed role and none of marathon_member_role_ids. It takes {role}, the first of those roles"],
   ["marathon_not_baf_role_word", "text", "not BaF ({role})", "not BaF ({role})", "what the site's People card and the Members page's Opted out list say about someone a marathon would match but who wears one of marathon_optout_role_ids. It takes {role}"],
@@ -10048,9 +10049,16 @@ function marathonBafOverrides() {
   return state.marathonBafOverrides;
 }
 
+// The except roles (marathon_announce.optout_role_of): a wearer of one is not left out by the opt-out roles.
+function marathonExceptRoles() {
+  return new Set((state.settings.get('marathon_optout_except_role_ids') || []).map(String));
+}
+
 function marathonHeldRole(userId) {
   const wanted = marathonOptoutRoles();
+  const excepted = marathonExceptRoles();
   const row = ROSTER.find((one) => one.id === String(userId));
+  if (row && row.role_ids.some((id) => excepted.has(id))) return null;
   const held = (row ? row.role_ids : []).filter((id) => wanted.has(id)).map((id) => ROLES.find((role) => role.id === id)).filter(Boolean);
   return held.sort((a, b) => b.position - a.position)[0] || null;
 }
@@ -10149,7 +10157,7 @@ function marathonRoleRematch(via) {
 }
 
 function settingChanged(key) {
-  if (key === 'marathon_optout_role_ids' || key === 'marathon_member_role_ids') marathonRoleRematch('website');
+  if (key === 'marathon_optout_role_ids' || key === 'marathon_member_role_ids' || key === 'marathon_optout_except_role_ids') marathonRoleRematch('website');
 }
 
 async function marathonOverrideMove(context, on) {
@@ -10948,6 +10956,33 @@ function marathonDetailAny(id) {
   if (gone) return marathonArchivedDetail(gone);
   return marathonDetail(marathonOf(id));
 }
+
+function marathonOptoutExcept() {
+  const wanted = marathonOptoutRoles();
+  const excepted = marathonExceptRoles();
+  const kept = new Set(marathonBafOverrides().map((one) => String(one.user_id)));
+  const roleOf = (id) => ROLES.find((one) => one.id === id) || { id, name: id, position: 0 };
+  const holders = ROSTER.filter((row) => !row.bot && row.role_ids.some((id) => wanted.has(id))).map((row) => {
+    const floor = Math.max(...row.role_ids.filter((id) => wanted.has(id)).map((id) => roleOf(id).position));
+    return {
+      user_id: row.id,
+      username: row.name || '',
+      member_name: memberName(row.id) || row.id,
+      optout_roles: row.role_ids.filter((id) => wanted.has(id)).map((id) => roleOf(id).name),
+      except_roles: row.role_ids.filter((id) => excepted.has(id)).map((id) => roleOf(id).name),
+      roles_above: row.role_ids.map(roleOf).filter((role) => role.position > floor).sort((a, b) => b.position - a.position).map((role) => role.name),
+      override: kept.has(row.id),
+      left_out: !row.role_ids.some((id) => excepted.has(id)) && !kept.has(row.id),
+    };
+  });
+  holders.sort((a, b) => a.member_name.toLowerCase().localeCompare(b.member_name.toLowerCase()) || a.user_id.localeCompare(b.user_id));
+  return { except_role_ids: [...excepted].sort(), optout_role_ids: [...wanted].sort(), on: excepted.size > 0, holders };
+}
+
+route('GET', '/api/marathons/optout-except', (context) => {
+  requireStaff(context.session);
+  return marathonOptoutExcept();
+});
 
 route('GET', '/api/marathons/member-rule', (context) => {
   requireStaff(context.session);

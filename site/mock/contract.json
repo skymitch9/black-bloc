@@ -7169,6 +7169,32 @@
     },
     {
       "method": "GET",
+      "path": "/api/marathons/optout-except",
+      "read_by": [
+        "the conductor, with the operator token: who marathon_optout_except_role_ids keeps BaF among the opt-out role wearers, read before it is set"
+      ],
+      "shape": "object",
+      "keys": [
+        "except_role_ids",
+        "optout_role_ids",
+        "on",
+        "holders"
+      ],
+      "rows": {
+        "holders": [
+          "user_id",
+          "username",
+          "member_name",
+          "optout_roles",
+          "except_roles",
+          "roles_above",
+          "override",
+          "left_out"
+        ]
+      }
+    },
+    {
+      "method": "GET",
       "path": "/api/marathons/member-rule",
       "read_by": [
         "the conductor, with the operator token: who marathon_member_role_ids leaves out of BaF, read before it is switched on"
