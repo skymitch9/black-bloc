@@ -1,5 +1,8 @@
 {
-  "release": "v285",
-  "commit": "0a1d6f16",
-  "changed_features": []
+  "release": "v286",
+  "commit": "3d89c0e0",
+  "changed_features": [
+    "golive",
+    "pings"
+  ]
 }
