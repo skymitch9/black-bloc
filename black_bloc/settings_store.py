@@ -10882,7 +10882,7 @@ PINGS_MEMBER_ONLY_UNSET_KEY = "pings_member_only_unset_said"
 PINGS_MEMBER_ONLY_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
     PINGS_MEMBER_ONLY_SAID_KEY: (
         "Ping roles are for members, so nothing was changed. You need the **{role}** role "
-        "first: it comes with a member invite, so ask staff if you do not have it.",
+        "first; ask staff how to get it.",
         ("role",),
         "what a person without the member role is told, on /pings, when pings_member_only is "
         "on and they try to turn a ping on or follow a streamer. It takes {role}",
