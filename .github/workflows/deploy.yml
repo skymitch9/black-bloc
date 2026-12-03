@@ -51,6 +51,9 @@ jobs:
             node --input-type=module --check < "$js" || { echo "REFUSED: $js does not parse"; exit 1; }
           done
 
+      - name: Undefined names in site scripts
+        run: node site/mock/undef.mjs
+
       - name: Dashboard contract
         run: |
           node site/mock/server.mjs > /tmp/mock.log 2>&1 &
