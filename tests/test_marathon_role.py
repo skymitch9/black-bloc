@@ -8,6 +8,7 @@ from black_bloc.settings_store import (
     BUTTON_BLOCK_DEFAULTS,
     MARATHON_BLOCK_LABEL,
     MARATHON_BLOCK_TITLE,
+    PINGS_MEMBER_ONLY_DEFAULTS,
 )
 
 GUILD = 7
@@ -95,3 +96,35 @@ def test_each_answer_names_the_role_and_staff_can_reword_it():
 def test_the_custom_id_never_collides_with_the_marathon_cog_s_other_buttons():
     assert mr.BLOCK_HEAD == "marathonrole:toggle"
     assert not mr.BLOCK_HEAD.startswith("marathon:")
+
+
+def a_bot(**values):
+    store = Store(**{**PINGS_MEMBER_ONLY_DEFAULTS, **values})
+    return SimpleNamespace(store=store, db=SimpleNamespace(is_connected=False))
+
+
+def a_person(*roles):
+    return SimpleNamespace(id=900, bot=False, roles=list(roles))
+
+
+async def test_a_guest_refusal_is_only_said_while_members_only_is_on():
+    member_role = a_role(61, "Member")
+    guild = a_guild(a_role(), member_role)
+    on = {"pings_member_only": True, "role_audit_member_role_ids": [61]}
+
+    assert await mr.guest_refusal(a_bot(role_audit_member_role_ids=[61]), guild, a_person()) is None
+    assert "**Member**" in await mr.guest_refusal(a_bot(**on), guild, a_person())
+    assert await mr.guest_refusal(a_bot(**on), guild, a_person(member_role)) is None
+
+
+async def test_a_broken_marathon_refusal_falls_back_to_the_shipped_words():
+    guild = a_guild(a_role(), a_role(61, "Member"))
+    bot = a_bot(
+        pings_member_only=True,
+        role_audit_member_role_ids=[61],
+        pings_member_only_marathon_said="No {nope}",
+    )
+
+    said = await mr.guest_refusal(bot, guild, a_person())
+
+    assert "Marathon role is for members" in said and "**Member**" in said

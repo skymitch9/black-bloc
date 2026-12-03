@@ -45,6 +45,10 @@ async def toggle_marathon_role(interaction: discord.Interaction) -> None:
         return
     await interaction.response.defer(ephemeral=True, thinking=True)
     adding = not helpers.wears(member, role)
+    refused = await helpers.guest_refusal(bot, guild, member) if adding else None
+    if refused:
+        await answer(interaction, refused)
+        return
     try:
         if adding:
             await member.add_roles(role, reason=helpers.ROLE_REASON)
