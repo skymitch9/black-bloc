@@ -2,7 +2,8 @@
 
 > **Audience:** Claude sessions and the owner. **Status:** TRACKED (owner,
 > 2026-08-31 — was local-only until then; secret NAMES only).
-> Last verified: **2026-10-09 22:1x — ONE gotcha added only**, at the v221 docs ritual: *a release named by a hash*, above the stale-mock gotcha (from the v221 deploy; `release.json` at `c045acbc` read). ⚠️ Nothing else re-read.
+> Last verified: **2026-12-03 — the undefined-name check added to the three gate descriptions only** (branch `gate-undef`: `deploy.ps1`, `deploy.yml`, the order table; read against those files at that branch). ⚠️ No gate has run it through `deploy.ps1` or `deploy.yml` yet; nothing else re-read.
+> Before that, **2026-10-09 22:1x — ONE gotcha added only**, at the v221 docs ritual: *a release named by a hash*, above the stale-mock gotcha (from the v221 deploy; `release.json` at `c045acbc` read). ⚠️ Nothing else re-read.
 > Before that, **2026-09-25 19:3x — ONE gotcha added only**, at the v166 docs ritual: *flyctl can lose its login mid-day*, above *Every later deploy* (from `deploys.log`'s v166 line and the conductor's 19:1x `flyctl auth whoami` read recorded in `TODO.md` at `9b84b06e`). ⚠️ NOT known: why the token vanished; nothing else re-read.
 > Before that, **2026-09-23 16:2x — ONE gotcha added only**, at the v162 docs ritual: the dirty-tree refusal of the first v162 launch, under *Where `release.json` is written* (from `deploys.log`'s v162 line). ⚠️ Nothing else re-read.
 > Before that, **2026-09-23 04:3x — the gate's pytest step only**, at the v157 docs ritual: the step shipped with `gate-names`
@@ -146,7 +147,7 @@ never run `fly launch` — it rewrites the file.
 
 Owner, 2026-11-08 18:43: *"If we can't deploy then we need a GitHub action for it"* (a cloud session has no flyctl and cannot reach fly.io). **Actions → deploy → Run workflow** on `main` (GitHub mobile works too), with an optional *What ships* line. Same order as `deploy.ps1`:
 
-1. **gate** job: ruff, pytest, every `site/public/assets/*.js` as an ES module, the mock + `check.mjs`, every `site/mock/*.test.mjs`.
+1. **gate** job: ruff, pytest, every `site/public/assets/*.js` as an ES module, `site/mock/undef.mjs` (no undefined name, no import of a name its module does not export; added 2026-12-03), the mock + `check.mjs`, every `site/mock/*.test.mjs`.
 2. **deploy** job (needs gate, `environment: production`, one at a time via `concurrency`): records the started machine's image as the **rollback target**; takes a **pre-deploy snapshot ON the volume** (`/data/pre-deploy-<stamp>.sqlite3`, last five kept) — never as a workflow artifact, the repo is public; writes and commits `release.json` and pushes it; `flyctl deploy --ha=false --remote-only`; **verifies** for up to 5 minutes that `https://black-bloc.fly.dev/assets/release.json` serves the NEW release name AND `/health` says `ready: true` with a guild (the first live run, #2 2026-11-08, read Fly logs instead, never verified and rolled back; logs are no longer read except to print on failure); on any failure after the deploy **redeploys the rollback image** and fails the run; on success commits `release.json` and the `deploys.log` line (`by=deploy.yml`) rebased onto the current `main`, so a push to `main` mid-run no longer stops it (run #1, 2026-11-08).
 
 One-time setup (owner): `flyctl tokens create deploy --app black-bloc` from the account that owns the app, then GitHub → repo **Settings → Secrets and variables → Actions → New repository secret** `FLY_API_TOKEN`. Without it the deploy job refuses by name. `main` is unprotected, so the job's own pushes (release.json, deploys.log) go through `GITHUB_TOKEN`; protecting `main` later needs a bypass for `github-actions[bot]`.
@@ -165,7 +166,9 @@ Before pushing to `main`, [`ci-mirror.md`](ci-mirror.md) runs GitHub's `ci.yml` 
 # a junit file; a red run prints FAILED TESTS: one nodeid per line - 2026-09-22)
 # -> an ES-module parse of every site/public/assets/*.js (the labels.js incident: plain
 # `node --check` parses a .js file as CommonJS and PASSED the file that blanked every
-# dashboard page) -> scripts/site-gate.ps1 (its own mock, nonce-proved, then
+# dashboard page) -> site/mock/undef.mjs + undef.test.mjs (a name no script defines, or an import
+# its module does not export: the v160 foldout incident, a page that parsed and died at render;
+# added 2026-12-03) -> scripts/site-gate.ps1 (its own mock, nonce-proved, then
 # node site/mock/check.mjs - see the stale-mock gotcha below) -> the five node fixture files, each its own
 # REFUSED line: site/mock/discordmd.test.mjs (the preview renderer), labels.test.mjs (what a
 # key and a channel are CALLED), clipmd.test.mjs (the post editor's paste converter),
@@ -209,7 +212,7 @@ The order inside `scripts/deploy.ps1` is now:
 |---|---|---|
 | 1 | Read the last `docs/deploys.log` line, check its commit exists, diff `<that commit>..HEAD` | A refusal that costs nothing, so it comes before the 40-second suite. It only READS. |
 | 2 | **Refuse a dirty tree** | A Dockerfile build ships what is on disk. |
-| 3 | **The gate** — ruff, `pytest -n 16` (was `-n auto` until 2026-09-22), the ES-module parse, `check.mjs`, the five node fixture files | Nothing here reads `release.json`. |
+| 3 | **The gate** — ruff, `pytest -n 16` (was `-n auto` until 2026-09-22), the ES-module parse, the undefined-name check (`undef.mjs`, 2026-12-03), `check.mjs`, the five node fixture files | Nothing here reads `release.json`. |
 | 4 | **Write `site/public/assets/release.json` and commit it** as `Release vN: release.json` | Every gate has passed, so this is the last thing that can add a commit. |
 | 5 | `git push origin main` → `flyctl deploy` → the `deploys.log` skeleton line | The push carries the release commit, so the file ships inside the image exactly as before. |
 

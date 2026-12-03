@@ -25,6 +25,13 @@ There is no second list of steps to keep in sync: a step added to `ci.yml` runs 
 A step key the mirror does not model (`env:`, `shell:`, `if:`, `working-directory:`, …) makes the runner stop with
 its name, so drift is loud. `tests/scripts/test_ci_local.py` checks the parser against the real `ci.yml`.
 
+**Steps added since the last measured run** (each is a `ci.yml` step, so the mirror runs it in the `site` group):
+
+| Step | Command | Added | Measured |
+|---|---|---|---|
+| Undefined names in site scripts | `node site/mock/undef.mjs` | 2026-12-03 (branch `gate-undef`; the v160 `foldout` gap) | 0.44–0.50 s on Windows by hand (node 24); ⚠️ NOT yet run in the mirror or on GitHub |
+| Undefined names check | `node site/mock/undef.test.mjs` | 2026-12-03 | 0.29–0.32 s on Windows by hand; ⚠️ NOT yet run in the mirror or on GitHub |
+
 The tree is mounted read-only at `/src` and copied into a tmpfs `/work` (`.git`, `.venv*`, `.claude`, `data/*`,
 `.env`, caches left out) — nothing is written to the checkout. `/tmp` is a tmpfs too. Both matter for speed:
 straight off the bind mount with `/tmp` on the overlay the suite took **390 s**; with both in memory **161 s**
