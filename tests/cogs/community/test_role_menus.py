@@ -1580,6 +1580,29 @@ async def test_a_posted_panel_from_before_answers_the_retired_sentence_and_chang
     assert re.fullmatch(cog_module.custom_id_template(), cog_module.custom_id(menu_id))
 
 
+async def test_a_posted_menu_carrying_a_ping_role_hands_a_guest_nothing_under_members_only(
+    bot, db
+):
+    from black_bloc import pings, pings_members
+
+    menu_id = await self_serve_menu(db, "notifications")
+    await bot.store.set(GUILD, "events_ping_role_id", 2)
+    await bot.store.set(GUILD, "role_audit_member_role_ids", [61])
+    await bot.store.set(GUILD, "pings_member_only", True)
+    guest = FakeMember(bot.guild, user_id=900, roles=(1,))
+    assert 2 in await pings.owned_role_ids(bot, GUILD)
+    assert await pings_members.is_guest(bot, bot.guild, guest)
+    interaction = FakeInteraction(bot, guest)
+    select = cog_module.RoleMenuSelect(menu_id, await get_options(db, menu_id), "multiple")
+    select._values = ["2"]
+
+    await select.callback(interaction)
+    await cog_module.RetiredMenuPick(menu_id).callback(interaction)
+
+    assert interaction.said == ["Roles are picked in Discord's own Channels & Roles now."] * 2
+    assert guest.edits == [] and await action_kinds(db) == []
+
+
 async def test_nothing_re_registers_a_posted_panel_on_boot(bot, db):
     menu_id = await self_serve_menu(db)
     await set_message(db, menu_id, TEST_CHANNEL, 5000)
