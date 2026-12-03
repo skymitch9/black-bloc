@@ -12,7 +12,7 @@ from . import pings
 from . import pings_members as members
 from .actionlog import log_action
 from .cogs.community.role_menus import get_menu
-from .logkinds import VIA_DISCORD, kind_via
+from .logkinds import VIA_DISCORD, VIA_WEBSITE, kind_via
 from .settings_store import PINGS_ONBOARDING_TITLE
 
 log = logging.getLogger(__name__)
@@ -24,6 +24,7 @@ REASON = "Black Bloc pings onboarding"
 SYNCED = "pings.onboarding_synced"
 FAILED = "pings.onboarding_failed"
 TOOK_OVER = "pings.onboarding_took_over"
+SYNC_KINDS = (SYNCED, kind_via(SYNCED, VIA_WEBSITE))
 NOTIFICATIONS_MENU = "notifications"
 
 NO_COMMUNITY = (
@@ -171,16 +172,21 @@ def offers_any(prompt: Any, owned: Any) -> bool:
     return any(role_ids(option) & set(owned) for option in getattr(prompt, "options", ()) or ())
 
 
-async def written(bot: Any, guild_id: int) -> tuple[str, ...] | None:
-    """The titles Black Bloc's last write left on the screen, off its own log row; None: never."""
+async def newest_sync(bot: Any, guild_id: int) -> Any:
+    """The newest `pings.onboarding_synced` row, either door; None with no database or no row."""
     if not getattr(bot.db, "is_connected", False):
         return None
     cur = await bot.db.conn.execute(
-        "SELECT details FROM action_log WHERE guild_id = ? AND kind LIKE ? "
+        "SELECT at, details FROM action_log WHERE guild_id = ? AND kind IN (?, ?) "
         "ORDER BY id DESC LIMIT 1",
-        (int(guild_id), f"%{SYNCED}"),
+        (int(guild_id), *SYNC_KINDS),
     )
-    row = await cur.fetchone()
+    return await cur.fetchone()
+
+
+async def written(bot: Any, guild_id: int) -> tuple[str, ...] | None:
+    """The titles Black Bloc's last write left on the screen, off its own log row; None: never."""
+    row = await newest_sync(bot, guild_id)
     if row is None:
         return None
     try:
@@ -511,11 +517,5 @@ def card_lines(
 
 async def last_sync(bot: Any, guild_id: int) -> str | None:
     """The Logs table is the one home for when this last happened — no second timestamp key."""
-    if not getattr(bot.db, "is_connected", False):
-        return None
-    cur = await bot.db.conn.execute(
-        "SELECT at FROM action_log WHERE guild_id = ? AND kind LIKE ? ORDER BY id DESC LIMIT 1",
-        (int(guild_id), f"%{SYNCED}"),
-    )
-    row = await cur.fetchone()
+    row = await newest_sync(bot, guild_id)
     return str(row["at"]) if row else None

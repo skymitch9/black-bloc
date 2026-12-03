@@ -700,6 +700,22 @@ async def test_a_sync_row_whose_details_are_not_a_record_of_titles_reads_as_none
     assert await onboarding.written(bot, GUILD) == found
 
 
+async def test_the_newest_sync_row_is_read_from_either_door_and_nothing_merely_ending_alike(bot):
+    assert onboarding.SYNC_KINDS == ("pings.onboarding_synced", "web.pings.onboarding_synced")
+    for at, kind, prompts in (
+        ("2026-12-01", "web.pings.onboarding_synced", ["From the site"]),
+        ("2026-12-02", "other.pings.onboarding_synced", ["Not a sync"]),
+    ):
+        await bot.db.conn.execute(
+            "INSERT INTO action_log(guild_id, at, kind, details) VALUES (?, ?, ?, ?)",
+            (GUILD, at, kind, json.dumps({"prompts": prompts})),
+        )
+    await bot.db.conn.commit()
+
+    assert await onboarding.written(bot, GUILD) == ("From the site",)
+    assert await onboarding.last_sync(bot, GUILD) == "2026-12-01"
+
+
 async def test_with_the_switch_off_and_no_rename_ownership_is_exactly_as_before(bot):
     bot.guild.prompts = [a_foreign_prompt(PINGS_ONBOARDING_TITLE)]
     await pings.setup_events_role(bot, bot.guild, by=STAFF)
