@@ -657,7 +657,7 @@ def may_resize_now(status: Any) -> bool:
 
 
 def may_resize_as(*, staff: bool, member_id: Any, organizer_id: Any) -> bool:
-    """Staff, or the member who started THIS train — not every holder of the organizer role."""
+    """Staff and organizers (the caller folds both into `staff`), or whoever started THIS train."""
     if staff:
         return True
     if member_id is None or organizer_id is None:

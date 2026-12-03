@@ -2136,7 +2136,7 @@ async def gate_people(bot, db):
     return train_id, {"staff": staff, "starter": starter, "role": role_holder, "plain": plain}
 
 
-GATE = {"staff": True, "starter": True, "role": False, "plain": False}
+GATE = {"staff": True, "starter": True, "role": True, "plain": False}
 
 
 @pytest.mark.parametrize("who", list(GATE))
@@ -2190,7 +2190,7 @@ async def test_submit_re_asks_the_gate_and_refuses_in_words_naming_who_may(bot, 
 
     assert (len(await slots_for(db, train_id)) == 6) is GATE[who]
     if not GATE[who]:
-        assert f"Only staff or <@{ALICE}>" in submit.sent
+        assert f"Only staff, organizers or <@{ALICE}>" in submit.sent
 
 
 async def test_a_member_who_is_not_allowed_is_refused_at_the_button_too(bot, cog, db):
@@ -2198,7 +2198,7 @@ async def test_a_member_who_is_not_allowed_is_refused_at_the_button_too(bot, cog
     interaction = await open_the_card(cog, bot, people["plain"], train_id)
     await cog_module.open_resize(interaction, interaction.view)
     assert interaction.response.modals == []
-    assert "Only staff or" in interaction.sent
+    assert "Only staff, organizers or" in interaction.sent
 
 
 async def test_a_train_that_finished_while_the_modal_was_open_is_refused_on_submit(

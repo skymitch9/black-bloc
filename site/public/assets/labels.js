@@ -787,7 +787,7 @@ export const LABELS = {
   raidtrain_resize_taken: 'Raid trains: the refusal of a shorter train while a slot that would go is taken',
   raidtrain_resize_raced: 'Raid trains: the refusal when a slot was taken in the same moment',
   raidtrain_resize_unreadable: 'Raid trains: the refusal of a longer train whose times cannot be read',
-  raidtrain_resize_not_allowed: 'Raid trains: the refusal of anyone but staff or the train’s starter',
+  raidtrain_resize_not_allowed: 'Raid trains: the refusal of anyone but staff, organizers or the train’s starter',
   raidtrain_resize_event_kept: 'Raid trains: the line saying a linked event keeps its own end',
   raidtrain_resize_started: 'Raid trains: the refusal of a shorter running train while a slot that would go has begun',
   raidtrain_slot_over: 'Raid trains: the refusal of filling or emptying an hour that is already over',
