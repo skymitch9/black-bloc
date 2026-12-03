@@ -200,6 +200,7 @@ async def test_first_marking_posts_what_an_everywhere_pairing_posts_less_the_men
         )
     assert done.ok, done.message
 
+    shown = "BaF" if how == "mark" else CREW
     written = [(what, text.replace(f"<@{MEMBER}>", CREW)) for what, text in said]
     assert not [text for _, text in said if "<@-" in text]
     if how == "mark":
@@ -211,12 +212,12 @@ async def test_first_marking_posts_what_an_everywhere_pairing_posts_less_the_men
         ),
         (
             "sent",
-            f"**{CREW}** ({CREW}) runs **Pre-show** — Any% · <t:1799085000:f> "
+            f"**{CREW}** ({shown}) runs **Pre-show** — Any% · <t:1799085000:f> "
             "(<t:1799085000:R>) · on now · <https://twitch.tv/gdq>",
         ),
         (
             "sent",
-            f"**{CREW}** ({CREW}) runs **Day 1 end** — Any% · <t:1799086200:f> "
+            f"**{CREW}** ({shown}) runs **Day 1 end** — Any% · <t:1799086200:f> "
             "(<t:1799086200:R>) · coming up · <https://twitch.tv/gdq>",
         ),
     ]

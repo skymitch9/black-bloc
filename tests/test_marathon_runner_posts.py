@@ -118,3 +118,12 @@ def test_a_done_run_is_posted_but_pinned_only_inside_the_days_grace():
     assert mrp.pins_now(run(1, -120, state=mt.DONE), NOW)
     assert not mrp.pins_now(run(1, -120, state=mt.DONE), NOW + timedelta(days=2))
     assert mrp.pins_now(run(2, 30), NOW + timedelta(days=9))
+
+
+def test_a_name_counted_as_baf_reads_baf_in_the_mention_and_never_its_name_twice():
+    crew = {"name": "Back to Black Crew", "login": None, "part": "runner", "user_id": -4}
+    crew[mt.BAF_NAME] = True
+    alone = text(run(1, 30, people=[crew]))
+    assert alone.startswith("Back to Black Crew (BaF) runs Game 1")
+    mixed = text(run(2, 30, people=[*CHAMPRUL, crew]))
+    assert mixed.startswith("champrul, Back to Black Crew (<@77>, BaF) runs Game 2")
