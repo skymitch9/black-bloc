@@ -140,12 +140,19 @@ def spotlight_listing_row(guild: Any, row: Any, held: Any) -> dict[str, Any]:
 
 
 def onboarding_card(
-    guild: Any, result: Any, *, managed: bool, last: Any, member_only: bool = False
+    guild: Any,
+    result: Any,
+    *,
+    managed: bool,
+    last: Any,
+    member_only: bool = False,
+    member_only_said: Any = (),
 ) -> dict[str, Any]:
     return {
         "community": onboarding.is_community(guild),
         "managed": bool(managed),
         "member_only": bool(member_only),
+        "member_only_said": list(member_only_said or ()),
         "last_synced_at": last,
         "more_on_pings": int(result.more),
         "foreign_prompts": int(result.foreign),
@@ -419,6 +426,7 @@ def build_router(bot: Any) -> APIRouter:
             managed=onboarding.managed(bot, guild.id),
             last=await onboarding.last_sync(bot, guild.id),
             member_only=members.switched_on(bot, guild.id),
+            member_only_said=members.staff_lines(bot, guild.id),
         )
 
     @router.post("/onboarding/sync")

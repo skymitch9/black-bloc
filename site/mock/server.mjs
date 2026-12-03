@@ -839,10 +839,11 @@ const SETTING_SPECS = [
   ["pings_off_confirm_said", "text", "**{count}** members hold ping roles Black Bloc handed out; switching pings off removes them.", "**{count}** members hold ping roles Black Bloc handed out; switching pings off removes them.", "what staff are asked before pings_mode goes off while members wear ping roles Black Bloc put on them. It takes {count}"],
   ["pings_off_confirm_button", "text", "Yes, switch pings off", "Yes, switch pings off", "the button that confirms pings_mode off and takes those roles back"],
   ["pings_off_takes_roles_back", "bool", true, true, "true \u2014 the default \u2014 makes switching pings_mode off take back every ping role Black Bloc itself put on a member, after staff confirm the count; false switches pings off and leaves every role where it is"],
-  ["pings_member_only", "bool", false, false, "whether only people with the role audit's member role (role_audit_member_role_ids) may give themselves a ping role. off \u2014 the default \u2014 changes nothing; on keeps the Events, raid-train and streamer roles off Discord's onboarding screen and refuses anybody the role audit would list on /pings. Roles already worn stay, and staff can still give anybody a role"],
+  ["pings_member_only", "bool", false, false, "whether only people with the role audit's member role (role_audit_member_role_ids) may give themselves a ping role. off \u2014 the default \u2014 changes nothing; on refuses anybody the role audit would list on /pings and, while pings_onboarding_managed is on, takes Black Bloc's own Events, raid-train and streamer prompts off Discord's onboarding screen (with it off, that screen is left exactly as it is). Roles already worn stay, and staff can still give anybody a role"],
   ["pings_member_only_said", "text", "Ping roles are for members, so nothing was changed. You need the **{role}** role first; ask staff how to get it.", "Ping roles are for members, so nothing was changed. You need the **{role}** role first; ask staff how to get it.", "what a person without the member role is told, on /pings, when pings_member_only is on and they try to turn a ping on or follow a streamer. It takes {role}"],
   ["pings_member_only_onboarding_said", "text", "Members only is on, so Black Bloc keeps the ping roles off Discord's onboarding screen; members pick them on /pings.", "Members only is on, so Black Bloc keeps the ping roles off Discord's onboarding screen; members pick them on /pings.", "what the /pings Onboarding card and its Sync now say while pings_member_only is on and Black Bloc keeps the ping roles off Discord's onboarding screen"],
   ["pings_member_only_unset_said", "text", "Members only is on, but the role audit has no member role set (role_audit_member_role_ids), so nobody is refused on /pings yet.", "Members only is on, but the role audit has no member role set (role_audit_member_role_ids), so nobody is refused on /pings yet.", "what staff see on /pings while pings_member_only is on and role_audit_member_role_ids is blank, so the switch refuses nobody"],
+  ["pings_member_only_unmanaged_said", "text", "Members only is on, but Black Bloc is not managing onboarding (pings_onboarding_managed is off), so any ping-role prompts already on Discord's onboarding screen are still there for anybody to pick. Turn pings_onboarding_managed on, or take them off in **Server Settings \u25b8 Onboarding**.", "Members only is on, but Black Bloc is not managing onboarding (pings_onboarding_managed is off), so any ping-role prompts already on Discord's onboarding screen are still there for anybody to pick. Turn pings_onboarding_managed on, or take them off in **Server Settings \u25b8 Onboarding**.", "what staff see on /pings and the Go-live page's onboarding card while pings_member_only is on and pings_onboarding_managed is off, so Black Bloc leaves Discord's onboarding screen exactly as it is"],
   ["rolemenu_end_moved_text", "text", "**{menu}**'s end moved: its roles now come off {to} (was {was}).", "**{menu}**'s end moved: its roles now come off {to} (was {was}).", "the staff notice when a marathon's new dates move the end of a role menu bound to it. It takes {menu} {to} {was}"],
   ["rolemenu_end_unbound_text", "text", "**{marathon}** left the marathon list, so **{menu}** keeps the end it had: its roles come off {to}.", "**{marathon}** left the marathon list, so **{menu}** keeps the end it had: its roles come off {to}.", "the staff notice when a marathon a role menu ends with is archived or removed; the menu keeps its last end as a plain date. It takes {menu} {marathon} {to}"],
   ["rolemenu_ended_text", "text", "**{menu}** ended \u2014 {roles} role(s) taken off {members} people. {failures} failure(s).", "**{menu}** ended \u2014 {roles} role(s) taken off {members} people. {failures} failure(s).", "the staff notice when a role menu's end comes and its roles are taken off everyone wearing them. It takes {menu} {roles} {members} {failures}"],
@@ -12499,6 +12500,17 @@ route('POST', '/api/pings/list/:member_id', async (context) => {
   };
 });
 
+function memberOnlySaid() {
+  if (!state.settings.get('pings_member_only')) return [];
+  const said = [];
+  const roles = state.settings.get('role_audit_member_role_ids');
+  if (!(roles || []).length) said.push(String(state.settings.get('pings_member_only_unset_said')));
+  if (state.golive.onboardingManaged === false) {
+    said.push(String(state.settings.get('pings_member_only_unmanaged_said')));
+  }
+  return said;
+}
+
 route('GET', '/api/pings/onboarding', (context) => {
   requireStaff(context.session);
   const { prompts, more } = onboardingPrompts();
@@ -12506,6 +12518,7 @@ route('GET', '/api/pings/onboarding', (context) => {
     community: false,
     managed: state.golive.onboardingManaged !== false,
     member_only: Boolean(state.settings.get('pings_member_only')),
+    member_only_said: memberOnlySaid(),
     last_synced_at: state.golive.onboardingSyncedAt,
     more_on_pings: more,
     foreign_prompts: 0,

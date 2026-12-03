@@ -1720,3 +1720,32 @@ async def test_a_capped_select_never_sends_a_member_to_a_screen_members_only_emp
     _embed, view = await build_panel(bot, bot.guild, fan)
 
     assert picker(view, FollowPick).placeholder == "25 of 30"
+
+
+async def test_staff_are_warned_when_members_only_cannot_touch_onboarding(bot, lead):
+    staff_is(bot)
+    bot.guild.features = ["COMMUNITY"]
+    await bot.store.set(GUILD, "pings_onboarding_managed", False)
+    await members_only(bot)
+
+    embed, view = await build_panel(bot, bot.guild, lead)
+    settings, _settings_view = build_settings(bot, bot.guild)
+    opened = FakeInteraction(bot, lead)
+    await button(view, "Onboarding…").callback(opened)
+
+    for said in (embed.description, settings.description, opened.embed.description):
+        assert "pings_onboarding_managed is off" in said
+
+
+async def test_onboarding_unmanaged_with_the_switch_off_adds_no_line(bot, lead):
+    staff_is(bot)
+    bot.guild.features = ["COMMUNITY"]
+    await bot.store.set(GUILD, "pings_onboarding_managed", False)
+
+    embed, view = await build_panel(bot, bot.guild, lead)
+    settings, _settings_view = build_settings(bot, bot.guild)
+    opened = FakeInteraction(bot, lead)
+    await button(view, "Onboarding…").callback(opened)
+
+    for said in (embed.description, settings.description, opened.embed.description):
+        assert "members only" not in said.lower()

@@ -209,7 +209,7 @@ def panel_lines(
     staff: bool,
     streamers: Any,
     refused: str | None = None,
-    unset: str | None = None,
+    unset: Any = (),
 ) -> list[str]:
     lines = [PANEL_INTRO]
     lines.extend(pings.notification_lines(guild, actor, rows, feeds, guest=state.guest))
@@ -226,8 +226,7 @@ def panel_lines(
         lines.append(pings.STAFF_ONLY_CREATION)
     if staff:
         lines.append(pings.counts_line(streamers, rows, guild))
-        if unset:
-            lines.append(unset)
+        lines.extend(unset or ())
     return lines
 
 
@@ -261,7 +260,7 @@ async def panel_embed(bot: Any, guild: Any, actor: Any) -> tuple[discord.Embed, 
                 staff=staff,
                 streamers=streamers,
                 refused=refused,
-                unset=members.staff_line(bot, guild.id),
+                unset=members.staff_lines(bot, guild.id),
             )
         ),
     )
@@ -330,7 +329,7 @@ async def build_onboarding(bot: Any, guild: Any) -> tuple[discord.Embed, PingsPa
             if members.switched_on(bot, guild.id)
             else None
         ),
-    )
+    ) + members.staff_lines(bot, guild.id)
     embed = discord.Embed(title=ONBOARDING_TITLE, description=clamped(lines))
     view = PingsPanel(minutes_for(bot, guild.id))
     view.where = ONBOARDING_VIEW
@@ -485,8 +484,7 @@ def build_role_pick(
 def member_only_lines(bot: Any, guild: Any) -> list[str]:
     if not members.switched_on(bot, guild.id):
         return []
-    unset = members.staff_line(bot, guild.id)
-    return ["**members only** — on", *([unset] if unset else [])]
+    return ["**members only** — on", *members.staff_lines(bot, guild.id)]
 
 
 def settings_lines(bot: Any, guild: Any) -> list[str]:

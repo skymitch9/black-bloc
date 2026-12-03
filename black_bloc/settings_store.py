@@ -10887,6 +10887,7 @@ PINGS_MEMBER_ONLY_KEY = "pings_member_only"
 PINGS_MEMBER_ONLY_SAID_KEY = "pings_member_only_said"
 PINGS_MEMBER_ONLY_ONBOARDING_KEY = "pings_member_only_onboarding_said"
 PINGS_MEMBER_ONLY_UNSET_KEY = "pings_member_only_unset_said"
+PINGS_MEMBER_ONLY_UNMANAGED_KEY = "pings_member_only_unmanaged_said"
 PINGS_MEMBER_ONLY_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
     PINGS_MEMBER_ONLY_SAID_KEY: (
         "Ping roles are for members, so nothing was changed. You need the **{role}** role "
@@ -10909,6 +10910,16 @@ PINGS_MEMBER_ONLY_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
         "what staff see on /pings while pings_member_only is on and role_audit_member_role_ids "
         "is blank, so the switch refuses nobody",
     ),
+    PINGS_MEMBER_ONLY_UNMANAGED_KEY: (
+        "Members only is on, but Black Bloc is not managing onboarding "
+        "(pings_onboarding_managed is off), so any ping-role prompts already on Discord's "
+        "onboarding screen are still there for anybody to pick. Turn pings_onboarding_managed "
+        "on, or take them off in **Server Settings ▸ Onboarding**.",
+        (),
+        "what staff see on /pings and the Go-live page's onboarding card while "
+        "pings_member_only is on and pings_onboarding_managed is off, so Black Bloc leaves "
+        "Discord's onboarding screen exactly as it is",
+    ),
 }
 PINGS_MEMBER_ONLY_DEFAULTS: dict[str, Any] = {
     PINGS_MEMBER_ONLY_KEY: False,
@@ -10918,9 +10929,11 @@ KEY_TYPES[PINGS_MEMBER_ONLY_KEY] = "bool"
 KEY_TYPES.update({key: "text" for key in PINGS_MEMBER_ONLY_WORDS})
 KEY_HELP[PINGS_MEMBER_ONLY_KEY] = (
     "whether only people with the role audit's member role (role_audit_member_role_ids) may give "
-    "themselves a ping role. off — the default — changes nothing; on keeps the Events, "
-    "raid-train and streamer roles off Discord's onboarding screen and refuses anybody the role "
-    "audit would list on /pings. Roles already worn stay, and staff can still give anybody a role"
+    "themselves a ping role. off — the default — changes nothing; on refuses anybody the role "
+    "audit would list on /pings and, while pings_onboarding_managed is on, takes Black Bloc's "
+    "own Events, raid-train and streamer prompts off Discord's onboarding screen (with it off, "
+    "that screen is left exactly as it is). Roles already worn stay, and staff can still give "
+    "anybody a role"
 )
 KEY_HELP.update({key: said for key, (_, _, said) in PINGS_MEMBER_ONLY_WORDS.items()})
 TEXT_CHECKS.update(

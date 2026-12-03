@@ -536,6 +536,7 @@ export const LABELS = {
   pings_member_only_said: 'What a person without the member role is told on /pings',
   pings_member_only_onboarding_said: 'What the onboarding card says while members only is on',
   pings_member_only_unset_said: 'What staff see while members only has no member role to read',
+  pings_member_only_unmanaged_said: 'What staff see while members only is on but onboarding is not managed',
   rolemenu_end_buffer_days: 'Days after a marathon before its event’s roles come off',
   rolemenu_end_moved_minutes: 'How far a menu’s end moves before staff are told',
   rolemenu_end_moved_notice: 'Whether staff hear when a menu’s end moves',

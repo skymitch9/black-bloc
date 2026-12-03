@@ -413,6 +413,21 @@ async def test_the_onboarding_card_says_when_members_only_keeps_the_prompts_off(
 
     assert before["member_only"] is False and before["prompts"] != []
     assert found["member_only"] is True and found["prompts"] == []
+    assert before["member_only_said"] == []
+
+
+async def test_the_onboarding_card_warns_when_members_only_cannot_touch_the_screen(
+    client, sign_in, on, wf
+):
+    sign_in(client)
+    await on.store.set(wf.GUILD_ID, "pings_onboarding_managed", False)
+    off = client.get("/api/pings/onboarding").json()
+
+    await on.store.set(wf.GUILD_ID, "pings_member_only", True)
+    found = client.get("/api/pings/onboarding").json()
+
+    assert off["member_only_said"] == []
+    assert any("pings_onboarding_managed is off" in one for one in found["member_only_said"])
 
 
 # --- a channel's ping role through the routes (info/spotlight-pings-design.md §C) -------------

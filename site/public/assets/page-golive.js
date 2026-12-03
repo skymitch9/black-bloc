@@ -1368,11 +1368,12 @@ function setupCard(say) {
 
 function onboardingLines(found) {
   if (!found) return [ONBOARDING_NO_COMMUNITY];
+  const said = found.member_only_said || [];
   const lines = [];
   if (!found.managed) lines.push(ONBOARDING_OFF);
   if (!found.community) lines.push(ONBOARDING_NO_COMMUNITY);
-  if (lines.length) return lines;
-  if (found.member_only) return [ONBOARDING_MEMBER_ONLY];
+  if (lines.length) return [...lines, ...said];
+  if (found.member_only) return [ONBOARDING_MEMBER_ONLY, ...said];
   if (!(found.prompts || []).length) return [ONBOARDING_NOTHING];
   for (const prompt of found.prompts) {
     lines.push(`${prompt.title} — ${(prompt.options || []).join(', ') || 'nothing yet'}`);
