@@ -249,3 +249,34 @@ async def test_a_correction_that_reseats_a_later_set_never_tells_its_new_players
 
 def score_for(seats, winner, high, low):
     return (high, low) if seats[0] == winner else (low, high)
+
+
+async def test_a_result_the_players_confirmed_between_two_resets_is_what_it_changed_from(
+    bot, guild
+):
+    tid = await live_set(bot, guild)
+    await reported(bot, guild, tid, 2, 1)
+    await moved(bot, guild, tid, sets.reset, "W1-1")
+    await moved(bot, guild, tid, sets.report, "W1-1", 0, 2, actor=BEA)
+    await moved(bot, guild, tid, sets.confirm_report, "W1-1", actor=ADA)
+    await moved(bot, guild, tid, sets.reset, "W1-1")
+
+    await reported(bot, guild, tid, 2, 0)
+
+    changed = CHANGED.format(winner="Ada", score="2–0", was="Bea wins 2–0.")
+    assert dms(guild, ADA)[-1] == changed
+    assert dms(guild, BEA)[-1] == changed
+
+
+async def test_a_decide_then_a_reset_then_the_same_result_is_one_more_recorded(bot, guild):
+    tid = await live_set(bot, guild)
+    await reported(bot, guild, tid, 2, 1)
+    await moved(bot, guild, tid, sets.override, "W1-1", winner="b", score_a=0, score_b=2)
+    await moved(bot, guild, tid, sets.reset, "W1-1")
+
+    await reported(bot, guild, tid, 0, 2)
+
+    wanted = RECORDED.format(winner="Bea", score="2–0")
+    assert dms(guild, ADA)[-1] == wanted
+    assert dms(guild, BEA)[-1] == wanted
+    assert len(dms(guild, ADA)) == 2

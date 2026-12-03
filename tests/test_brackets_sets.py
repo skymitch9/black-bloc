@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime, timedelta
 
 from black_bloc import brackets_people as people
 from black_bloc import brackets_sets as sets
 from black_bloc import brackets_store as store_
+from black_bloc import brackets_told as told_
 from black_bloc import brackets_view
 from tests.test_brackets_moves import (
     ADA,
@@ -206,3 +208,46 @@ async def test_a_pool_set_is_reported_confirmed_and_swept_like_any_other(bot, gu
     assert stranger.code == "not_in_set"
     missing = await sets.call(bot, guild, who(guild, TO), tid, "C.R1-1")
     assert (missing.code, missing.status) == ("no_set", 404)
+
+
+async def test_a_reset_of_a_complete_set_keeps_what_it_cleared_as_told_whoever_decided_it(
+    bot, guild
+):
+    tid = await started(bot, guild, ADA, BEA, format="single", best_of_finals=3)
+    first = await the_set(bot, tid, "W1-1")
+    assert (await sets.report(bot, guild, who(guild, ADA), tid, "W1-1", 2, 0)).ok
+    assert (await sets.confirm_report(bot, guild, who(guild, BEA), tid, "W1-1")).ok
+    decided = await the_set(bot, tid, "W1-1")
+
+    reset = await sets.reset(bot, guild, who(guild, TO), tid, "W1-1")
+
+    assert reset.ok and reset.notice is None
+    assert json.loads(await store_.told(bot.db, tid, "W1-1")) == {
+        "result": [decided.winner, decided.score_a, decided.score_b, decided.forfeit],
+        "said": "W1-1 is final: Ada wins 2–0.",
+        "seats": [first.slot_a, first.slot_b],
+    }
+
+
+async def test_a_reset_with_the_report_dm_off_marks_nothing(bot, guild):
+    tid = await started(bot, guild, ADA, BEA, format="single", best_of_finals=3)
+    await bot.store.set(GUILD, "brackets_report_dm", False)
+    assert (await sets.report(bot, guild, who(guild, TO), tid, "W1-1", 2, 0)).ok
+
+    assert (await sets.reset(bot, guild, who(guild, TO), tid, "W1-1")).ok
+
+    assert await store_.told(bot.db, tid, "W1-1") is None
+
+
+async def test_a_told_mark_that_cannot_be_kept_never_undoes_the_reset(bot, guild, monkeypatch):
+    tid = await started(bot, guild, ADA, BEA, format="single", best_of_finals=3)
+    assert (await sets.report(bot, guild, who(guild, TO), tid, "W1-1", 2, 0)).ok
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(told_, "wiped", broken)
+    reset = await sets.reset(bot, guild, who(guild, TO), tid, "W1-1")
+
+    assert reset.ok
+    assert (await the_set(bot, tid, "W1-1")).state != "complete"

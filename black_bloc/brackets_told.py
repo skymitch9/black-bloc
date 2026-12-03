@@ -76,4 +76,11 @@ async def claimed(
     return {"dm": REPORTED, "users": player_ids(after, people), **fields}
 
 
-__all__ = ["CHANGED", "REPORTED", "claimed", "mark_of"]
+async def wiped(bot: Any, guild: Any, row: Any, match: Any, said: str) -> None:
+    """A Reset of a complete set remembers the result it clears, whoever decided it."""
+    if not bot.store.get(guild.id, BRACKETS_REPORT_DM) or match.state != COMPLETE:
+        return
+    await store_.set_told(bot.db, row["id"], match.key, mark_of(match, said))
+
+
+__all__ = ["CHANGED", "REPORTED", "claimed", "mark_of", "wiped"]

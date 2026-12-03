@@ -250,6 +250,14 @@ async def owed(
         return None
 
 
+async def remembered(bot: Any, guild: Any, row: Any, people: dict, match: Any) -> None:
+    """What a Reset clears is kept as told; a failure here never undoes the Reset."""
+    try:
+        await told_.wiped(bot, guild, row, match, final_words(bot, guild, people, match))
+    except Exception:
+        log.exception("brackets: the told mark of %s %s was not kept", row["id"], match.key)
+
+
 async def overridden(
     bot: Any,
     guild: Any,
@@ -487,6 +495,7 @@ async def reset(
             bot, guild, row, names, pools.reset, current, match.key, actor_id(actor), now_stamp()
         )
         matches, gone = await kept(bot, guild, row, moved)
+        await remembered(bot, guild, row, people, match)
         if store_.is_sports(row):
             await store_.write_sports(
                 bot.db, row["id"], match.key, {"decided_by": store_.STAFF, "held": 1}

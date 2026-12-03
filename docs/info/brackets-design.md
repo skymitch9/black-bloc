@@ -1043,6 +1043,11 @@ The owner picked two items from §H on 2026-12-03; the rest of §H stays unbuilt
   Reset then the same result → one more *recorded* (a new decision after the Reset DM); a failed or shadowed DM still
   counts. The memory across a Reset is `tournament_sets.told` (schema **112 → 113**), because Reset wipes the set's own
   result.
+- **A re-seated set starts fresh** *(review fix 1)*: the mark keeps the set's two seats, so a correction upstream that
+  puts new players in a set never tells them *changed* about a game they were not in.
+- **A Reset remembers what it cleared** *(review fix 2)*: resetting a complete set marks its result as told, whoever
+  decided it (the players' confirm, Decide, a Report), so a later *Before that* names the result the Reset wiped and a
+  Reset then the same result is one more *recorded*.
 - **Not DM'd:** guests; the organiser who reported; a player reporting their own set (that is the player path).
 - **Shadow / rehearsal thread:** `brackets.would_dm` per player, as every bracket DM (`live`). DMs shut:
   `brackets.dm_failed` per player.
