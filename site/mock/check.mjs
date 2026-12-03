@@ -145,6 +145,8 @@ const IDS = {
   free_marathon_id: '3',
   marathon_run_id: '9',
   marathon_pairing_id: '1',
+  // A schedule name counted as BaF with no member: Interview Crew, AGDQ 2027's pre-show runner.
+  marathon_baf_name_id: '1',
   // Next up: Halo Fest (2) is over with Games Done Hitless suggested and still open; run 4 on
   // AGDQ 2027 is done, so Mark it upcoming reaches it.
   marathon_over_id: '2',

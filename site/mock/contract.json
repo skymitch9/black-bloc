@@ -7498,7 +7498,9 @@
           "opted_out",
           "announce_optout",
           "mention",
-          "baf_rule"
+          "baf_rule",
+          "generic",
+          "baf_name_id"
         ],
         "others": [
           "key",
@@ -7524,7 +7526,9 @@
           "spotlight_id",
           "spotlight_until",
           "looks_like",
-          "baf_rule"
+          "baf_rule",
+          "generic",
+          "baf_name_id"
         ]
       }
     },
@@ -8048,6 +8052,38 @@
       "shape": "object",
       "keys": [
         "pairings",
+        "message"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/marathons/{marathon_id}/baf-names",
+      "body": {
+        "runner_name": "Back to Black Crew"
+      },
+      "read_by": [
+        "marathons-section.js (events.html) People card — Count as BaF, no member"
+      ],
+      "shape": "object",
+      "keys": [
+        "marathon_id",
+        "baf",
+        "others",
+        "labels",
+        "message"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/marathons/{marathon_id}/baf-names/{marathon_baf_name_id}",
+      "read_by": [
+        "marathons-section.js (events.html) People card — Stop counting as BaF"
+      ],
+      "shape": "object",
+      "keys": [
+        "marathon_id",
+        "baf",
+        "others",
         "message"
       ]
     },
@@ -14410,6 +14446,8 @@
     "web.marathon.removed",
     "web.marathon.paired",
     "web.marathon.unpaired",
+    "web.marathon.baf_name_marked",
+    "web.marathon.baf_name_unmarked",
     "web.marathon.runner_spotlit",
     "web.marathon.runner_unspotlit",
     "web.marathon.announce_opted_out",

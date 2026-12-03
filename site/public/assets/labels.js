@@ -397,6 +397,8 @@ export const LABELS = {
   marathon_people_button_unspotlight: "The People view’s Stop spotlighting their channel button",
   marathon_people_button_unlink: "The People view’s Unlink button",
   marathon_people_button_link_near: "The People view’s Link the near match button",
+  marathon_people_button_baf_name: "The People view’s Count as BaF, no member button",
+  marathon_people_button_unbaf_name: "The People view’s Stop counting as BaF button",
   marathon_people_button_twitch: "The People view’s Twitch name button",
   marathon_people_button_back: "The People view’s Back button",
   marathon_announce_state_line: "The line under a run’s post saying who is announced and why",

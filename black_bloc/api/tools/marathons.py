@@ -72,6 +72,7 @@ from ...cogs.content.marathon_archive import (
 )
 from ...cogs.content.marathon_baf_event import set_baf_event, set_question_answer
 from ...cogs.content.marathon_baf_event import state_of as baf_event_state
+from ...cogs.content.marathon_baf_names import mark_baf_name, unmark_by_id
 from ...cogs.content.marathon_events import (
     default_mode,
     make_run_event_now,
@@ -116,9 +117,11 @@ from ...settings_store import (
     MARATHON_LEAD_DAYS_KEY,
     MARATHON_LIVE_POLL_MINUTES_KEY,
     MARATHON_MODE_KEY,
+    MARATHON_PEOPLE_BUTTON_BAF_NAME_KEY,
     MARATHON_PEOPLE_BUTTON_LINK_NEAR_KEY,
     MARATHON_PEOPLE_BUTTON_SPOTLIGHT_KEY,
     MARATHON_PEOPLE_BUTTON_TWITCH_KEY,
+    MARATHON_PEOPLE_BUTTON_UNBAF_NAME_KEY,
     MARATHON_PEOPLE_BUTTON_UNLINK_KEY,
     MARATHON_PEOPLE_BUTTON_UNSPOTLIGHT_KEY,
     MARATHON_POLL_MINUTES_KEY,
@@ -141,6 +144,8 @@ PEOPLE_LABELS = {
     "unspotlight": MARATHON_PEOPLE_BUTTON_UNSPOTLIGHT_KEY,
     "opt_out": MARATHON_PUBLIC_BUTTON_OPT_OUT_KEY,
     "opt_in": MARATHON_PUBLIC_BUTTON_OPT_IN_KEY,
+    "baf_name": MARATHON_PEOPLE_BUTTON_BAF_NAME_KEY,
+    "unbaf_name": MARATHON_PEOPLE_BUTTON_UNBAF_NAME_KEY,
 }
 
 DRAWER_LABELS = {
@@ -1311,6 +1316,43 @@ def build_router(bot: Any) -> APIRouter:
             )
         )
         return {"pairings": await people(guild, row), "message": done.message}
+
+    @router.post("/{marathon_id}/baf-names")
+    async def marathon_baf_name(
+        request: Request, marathon_id: int, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        who = await writer(request)
+        guild = require_guild(bot)
+        require_db(bot)
+        require_cog(bot, COG, FEATURE)
+        row = await wanted(guild, marathon_id)
+        done = answered(
+            await mark_baf_name(
+                bot,
+                guild,
+                actor_for(bot, who, guild),
+                row,
+                payload.get("runner_name"),
+                via=VIA_WEBSITE,
+            )
+        )
+        return await board(guild, await wanted(guild, marathon_id)) | {"message": done.message}
+
+    @router.delete("/{marathon_id}/baf-names/{name_id}")
+    async def marathon_unbaf_name(
+        request: Request, marathon_id: int, name_id: int
+    ) -> dict[str, Any]:
+        who = await writer(request)
+        guild = require_guild(bot)
+        require_db(bot)
+        require_cog(bot, COG, FEATURE)
+        row = await wanted(guild, marathon_id)
+        done = answered(
+            await unmark_by_id(
+                bot, guild, actor_for(bot, who, guild), row, name_id, via=VIA_WEBSITE
+            )
+        )
+        return await board(guild, await wanted(guild, marathon_id)) | {"message": done.message}
 
     @router.post("/{marathon_id}/runs/{run_id}/shout")
     async def marathon_shout(request: Request, marathon_id: int, run_id: int) -> dict[str, Any]:

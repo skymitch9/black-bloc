@@ -7915,6 +7915,8 @@ SITE_ONLY_SAID = (
 SITE_ONLY_CODE = "site_only"
 MARATHON_PEOPLE_BUTTON_TWITCH_KEY = "marathon_people_button_twitch"
 MARATHON_PEOPLE_BUTTON_BACK_KEY = "marathon_people_button_back"
+MARATHON_PEOPLE_BUTTON_BAF_NAME_KEY = "marathon_people_button_baf_name"
+MARATHON_PEOPLE_BUTTON_UNBAF_NAME_KEY = "marathon_people_button_unbaf_name"
 MARATHON_ANNOUNCE_STATE_LINE_KEY = "marathon_announce_state_line"
 MARATHON_ANNOUNCE_STATE_YES_KEY = "marathon_announce_state_yes"
 MARATHON_ANNOUNCE_STATE_NO_KEY = "marathon_announce_state_no"
@@ -9493,6 +9495,19 @@ MARATHON_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
         "Back",
         (),
         "the People view's button back to the schedule, the card or the panel",
+    ),
+    MARATHON_PEOPLE_BUTTON_BAF_NAME_KEY: (
+        "Count as BaF, no member",
+        (),
+        "the People view's button that counts a schedule name as BaF on every schedule with no "
+        "member behind it, written as the schedule has it and never with an @; it is there only "
+        "while the name matches nobody",
+    ),
+    MARATHON_PEOPLE_BUTTON_UNBAF_NAME_KEY: (
+        "Stop counting as BaF",
+        (),
+        "the People view's button that takes back a schedule name counted as BaF with no member; "
+        "it is there only while the name is counted that way",
     ),
     MARATHON_ANNOUNCE_STATE_LINE_KEY: (
         "{name}: {state} — {why}{plain}",

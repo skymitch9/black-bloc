@@ -133,6 +133,22 @@ BOARD_NOT_POSTED = "The board for **{name}** was not posted — {why}."
 PAIRED = "**{runner}** on this schedule is {member} from now on."
 PAIRED_EVERYWHERE = "**{runner}** on every schedule is {member} from now on."
 UNPAIRED = "**{runner}** is no longer paired — the automatic match decides again."
+BAF_NAME_MARKED = (
+    "**{runner}** counts as " + BAF + " on every schedule from now on, with no member."
+)
+BAF_NAME_UNMARKED = (
+    "**{runner}** no longer counts as " + BAF + " — the automatic match decides again."
+)
+BAF_NAME_ALREADY = (
+    "**{runner}** already counts as " + BAF + " on every schedule, so nothing was changed."
+)
+BAF_NAME_PAIRED = (
+    "**{runner}** is linked to {member}, so it was not marked. Unlink it first, then mark it as "
+    + BAF
+    + "."
+)
+NO_BAF_NAME = "Pick or type the name as the schedule writes it, so nothing was marked."
+NO_SUCH_BAF_NAME = "That name does not count as " + BAF + " any more, so nothing was changed."
 SHOUTED = "The shoutout for **{game}** is out."
 SHOUT_NOT_POSTED = "The shoutout for **{game}** was not posted — {why}."
 MARKED_DONE = "**{game}** is marked done."

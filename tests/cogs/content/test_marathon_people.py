@@ -560,7 +560,49 @@ def test_every_people_view_label_is_a_settings_key():
         people.LINK_NEAR,
         people.TWITCH,
         people.BACK,
+        people.BAF_NAME,
+        people.UNBAF_NAME,
     }
     said = {key: settings_store.MARATHON_WORDS[key][0] for key in people.LABEL_KEYS.values()}
     assert said[people.LABEL_KEYS[people.SPOTLIGHT]] == "Spotlight their channel…"
     assert said[people.LABEL_KEYS[people.UNSPOTLIGHT]] == "Stop spotlighting their channel"
+
+
+async def test_a_name_nobody_matched_can_count_as_baf_with_no_member_and_be_taken_back(bot, cog):  # noqa: F811
+    marathon = await added(bot)
+    race = await run_named(bot, marathon, "Super Mario 64")
+    marked, unmarked = "Count as BaF, no member", "Stop counting as BaF"
+
+    async def slot(person):
+        return await people.build_people(
+            bot, bot.guild, FakeActor(), marathon["id"], run_id=race["id"], person=person
+        )
+
+    _, view = await slot("Sky")
+    assert marked not in labels_of(view) and unmarked not in labels_of(view)
+    _, view = await slot("TheKing")
+    assert marked in labels_of(view) and unmarked not in labels_of(view)
+
+    interaction = FakeInteraction(bot, FakeActor(), bot.guild)
+    await people.people_move(
+        interaction, view, people.doing_for(people.BAF_NAME, "TheKing", race["id"], None)
+    )
+    assert interaction.sent == mt.BAF_NAME_MARKED.format(runner="TheKing")
+    state = await state_of(bot, marathon)
+    king = next(one for one in state["baf"] if one["name"] == "TheKing")
+    assert mt.is_generic(king) and king["matched_by"] == mp.BY_GENERIC
+    assert (await details_of(bot.db, "marathon.baf_name_marked"))["runner"] == "TheKing"
+
+    embed, view = await slot("TheKing")
+    assert unmarked in labels_of(view) and marked not in labels_of(view)
+    moves = {one.action for one in view.children if isinstance(one, people.PeopleMove)}
+    assert not moves & {people.OPT_OUT, people.OPT_IN, people.MENTION, people.RUN_ANSWER}
+    assert "**TheKing** (" in embed.description and "<@-" not in embed.description
+    member_embed, _ = await people.build_people(bot, bot.guild, Member(42), marathon["id"])
+    assert "**TheKing**" in member_embed.description and "<@-" not in member_embed.description
+
+    await people.people_move(
+        interaction, view, people.doing_for(people.UNBAF_NAME, "TheKing", race["id"], None)
+    )
+    assert interaction.sent == mt.BAF_NAME_UNMARKED.format(runner="theking")
+    assert "TheKing" not in names((await state_of(bot, marathon))["baf"])

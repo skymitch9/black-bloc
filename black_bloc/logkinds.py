@@ -478,6 +478,8 @@ ROUTINE: frozenset[str] = frozenset(
         "marathon.run_renamed",
         "marathon.shouted",
         "marathon.unpaired",
+        "marathon.baf_name_marked",
+        "marathon.baf_name_unmarked",
         "marathon.updated",
         "marathon.window_dropped",
         "marathon.window_set",

@@ -21,9 +21,11 @@ from ...settings_store import (
     DEFAULT_TIMEZONE_KEY,
     MARATHON_DEFAULTS,
     MARATHON_PEOPLE_BUTTON_BACK_KEY,
+    MARATHON_PEOPLE_BUTTON_BAF_NAME_KEY,
     MARATHON_PEOPLE_BUTTON_LINK_NEAR_KEY,
     MARATHON_PEOPLE_BUTTON_SPOTLIGHT_KEY,
     MARATHON_PEOPLE_BUTTON_TWITCH_KEY,
+    MARATHON_PEOPLE_BUTTON_UNBAF_NAME_KEY,
     MARATHON_PEOPLE_BUTTON_UNLINK_KEY,
     MARATHON_PEOPLE_BUTTON_UNSPOTLIGHT_KEY,
     MARATHON_PUBLIC_BUTTON_OPT_IN_KEY,
@@ -71,6 +73,8 @@ OPT_IN = "opt_in"
 RUN_ANSWER = "run_answer"
 MENTION = "mention"
 BACK = "back"
+BAF_NAME = "baf_name"
+UNBAF_NAME = "unbaf_name"
 STYLES = {
     SPOTLIGHT: discord.ButtonStyle.primary,
     LINK_NEAR: discord.ButtonStyle.primary,
@@ -83,6 +87,8 @@ LABEL_KEYS = {
     LINK_NEAR: MARATHON_PEOPLE_BUTTON_LINK_NEAR_KEY,
     TWITCH: MARATHON_PEOPLE_BUTTON_TWITCH_KEY,
     BACK: MARATHON_PEOPLE_BUTTON_BACK_KEY,
+    BAF_NAME: MARATHON_PEOPLE_BUTTON_BAF_NAME_KEY,
+    UNBAF_NAME: MARATHON_PEOPLE_BUTTON_UNBAF_NAME_KEY,
 }
 PEOPLE_BUTTON = "People…"
 TWITCH_TITLE = "Their Twitch channel"
@@ -477,6 +483,9 @@ def slot_card(
         if entry.get("matched_by") == mp.BY_PAIRING and entry.get("pairing_id"):
             view.add_item(keyed(bot, guild, UNLINK))
             view.add_item(keyed(bot, guild, TWITCH))
+        baf_move = baf_name_move(chosen, entry)
+        if baf_move is not None:
+            view.add_item(keyed(bot, guild, baf_move))
         silent = optouts.silenced(bot.db, guild.id)
         if entry.get("login") and not entry.get("channel_id"):
             if int(chosen.get("user_id") or 0) not in silent:
@@ -488,6 +497,15 @@ def slot_card(
         lines += run_state_for(bot, guild, marathon, run, chosen)
     view.add_item(keyed(bot, guild, BACK))
     return (discord.Embed(title=marathon["name"], description=clamped(lines)), view)
+
+
+def baf_name_move(chosen: dict[str, Any], entry: dict[str, Any]) -> str | None:
+    """Count a name nobody matched as BaF with no member, or take that back."""
+    if mt.is_generic(chosen):
+        return UNBAF_NAME
+    if chosen.get("user_id") or chosen.get(mt.NOT_OURS_ID) or entry.get(mt.NOT_OURS_ID):
+        return None
+    return BAF_NAME
 
 
 def opt_move_for(bot: Any, guild: Any, marathon: Any, chosen: dict[str, Any]) -> Any:
@@ -689,6 +707,11 @@ def doing_for(action: str, name: Any, run_id: Any, member_id: Any, to: Any = Non
         return lambda bot, guild, actor, row: unspotlight_runner(bot, guild, actor, row, name)
     if action == UNLINK:
         return lambda bot, guild, actor, row: unlink_person(bot, guild, actor, row, name)
+    if action in (BAF_NAME, UNBAF_NAME):
+        from .marathon_baf_names import mark_baf_name, unmark_by_name
+
+        doing = mark_baf_name if action == BAF_NAME else unmark_by_name
+        return lambda bot, guild, actor, row: doing(bot, guild, actor, row, name)
     return lambda bot, guild, actor, row: pair_runner(bot, guild, actor, row, name, member_id)
 
 
