@@ -659,6 +659,7 @@ async def test_every_block_on_a_post_can_be_removed_from_discord_however_many_it
             await bot.store.set(GUILD, posts.MODE_KEY, mode)
             fresh = await posts.get_post_by_id(bot.db, int(row["id"]))
             _, card = await cog.build_card(bot, bot.guild, fresh)
+            assert posts.TAKE_IT_DOWN in labels(card)
             assert rows_fit(card)
             held = set(list(post_blocks.KINDS)[:count])
             more = [one for one in card.children if isinstance(one, cog.RemoveBlocksButton)]

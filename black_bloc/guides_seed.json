@@ -182,7 +182,7 @@
       "steps": [
         {"do": "To vote, press an answer on the poll message.", "expect": "Your vote counts once. On an anonymous poll nobody sees who chose what."},
         {"do": "To make one, type **/poll** and press **Create**.", "expect": "A box with the question, the answers separated by |, the hours, the kind, and the Anonymous and Hidden switches."},
-        {"do": "Submit the box and check the preview. The **Post it in…** dropdown starts on the server's poll channel — change it if this one belongs somewhere else — then press **Post it**.", "expect": "Nothing is written until Post it. The poll appears in the channel the preview's Where line names, and stays pinned there until it closes."},
+        {"do": "Submit the box and check the preview. The **Post it in…** dropdown starts on the channel you ran **/poll** in — change it if this one belongs somewhere else — then press **Post it**.", "expect": "Nothing is written until Post it. The poll appears in the channel the preview's Where line names, and stays pinned there until it closes."},
         {"do": "To finish early, type **/poll**, pick your poll, press **End**.", "expect": "The result posts in the channel and the poll closes."}
       ],
       "faults": [
