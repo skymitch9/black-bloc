@@ -1,5 +1,10 @@
 {
-  "release": "v283",
-  "commit": "8ab38d74",
-  "changed_features": []
+  "release": "v284",
+  "commit": "63bba380",
+  "changed_features": [
+    "guides",
+    "marathon",
+    "poll",
+    "posts"
+  ]
 }
