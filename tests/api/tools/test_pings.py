@@ -447,6 +447,18 @@ async def test_the_onboarding_card_carries_the_stored_sentence_and_a_staff_edit_
     assert edited[0] == "Members pick on /pings."
 
 
+async def test_with_the_switch_off_a_managed_community_card_says_no_members_only_line(
+    client, sign_in, on, wf
+):
+    sign_in(client)
+    on.get_guild(wf.GUILD_ID).features = ["COMMUNITY"]
+    await on.store.set(wf.GUILD_ID, "pings_onboarding_managed", True)
+
+    found = client.get("/api/pings/onboarding").json()
+
+    assert found["member_only"] is False and found["member_only_said"] == []
+
+
 def test_the_go_live_page_keeps_no_copy_of_a_members_only_sentence():
     from pathlib import Path
 
