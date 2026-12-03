@@ -118,11 +118,12 @@ Fly** (see [`../info/restart-button-design.md`](../info/restart-button-design.md
 | 2 | `.env` / settings invalid (`EXIT_CONFIG`) — the line names the setting | Yes, and it fails the same way |
 | 3 | Discord refused the token or the privileged intents (`EXIT_LOGIN`) | Yes, and it fails the same way |
 | 4 | The site's *Restart the bot* (`EXIT_RESTART`) | Yes — that is the point |
-| 5 | Discord could not be reached at boot: DNS or network (`EXIT_NETWORK`, added 2026-12-03) — the line carries the connection error | Yes; a short outage heals itself |
+| 5 | Discord could not be reached at boot: DNS or network (`EXIT_NETWORK`, added 2026-12-03) — the line carries the connection error | Yes (inferred from the policy, not yet seen on Fly) |
 
 "Restarts" is Fly's machine policy `on-failure` with 10 retries (read off the machine 2026-09-18, not
-re-read since): any non-zero code restarts, 0 does not. An outage longer than those retries leaves the machine
-stopped — `<flyctl> machine start 85e744c4d959d8 --app black-bloc` once the network is back.
+re-read since): any non-zero code restarts, 0 does not. Not measured: how long 10 retries last when the boot fails in about a second, so a longer outage may
+use them up and leave the machine stopped — then `<flyctl> machine start 85e744c4d959d8 --app black-bloc`
+once the network is back.
 
 ## Roll back
 Every deploy is a commit in `deploys.log`. To roll back: `git checkout <good commit> -- .` is NOT the way

@@ -151,7 +151,7 @@ a convenience.
    from "First launch" — which recreates the app, the volume and the `[http_service]` block from `fly.toml`.
    The image is rebuilt from the `Dockerfile`, which installs the exact versions in the tracked lock file
    **`constraints.txt`** on a base image pinned by digest, so a rebuild gets the Python packages the last
-   release ran, not whatever is newest that day. Still floating: `pip` (from the base image) and the apt
+   release ran, not whatever is newest that day. `pip` is not in the lock; the base digest fixes it. Still floating: the apt
    package `libopus0`. Changing a pin on purpose: `deploy.md` *Changing a pinned version*.
 5. Machine state the clone does NOT carry: re-register the daily backup scheduled task,
    `flyctl auth login`, and re-mint `OPERATOR_READ_TOKEN` if a session needs live reads

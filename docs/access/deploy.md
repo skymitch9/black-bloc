@@ -342,12 +342,12 @@ answer every command twice. Pause Fly first: `flyctl machine stop 85e744c4d959d8
 
 `pyproject.toml` says which versions the code is compatible with (ranges); `constraints.txt` says which ones
 are INSTALLED (exact `==` pins, 60 lines). The `Dockerfile` installs with `-c constraints.txt` on a base image
-pinned by digest, and `ci.yml`, `deploy.yml` and `Dockerfile.ci` (the CI mirror) all install
-`pip install -e ".[dev]" -c constraints.txt`. A deploy of unchanged pins ships the same Python packages as the
+pinned by digest; `ci.yml`, `deploy.yml`'s gate and `Dockerfile.ci` (the CI mirror) install
+`pip install -e ".[dev]" -c constraints.txt`, and `deploy.yml`'s deploy job `pip install -e . -c constraints.txt`. A deploy of unchanged pins ships the same Python packages as the
 release before it; nothing moves until this file does. Versions only, no hashes (`--require-hashes` cannot
 cover the local `.` / `-e .` install in the same command).
 
-What is NOT pinned: `pip` itself (it comes with the base image), the `setuptools` that builds the bot's own
+Not in the file: `pip` itself (fixed by the base image digest — 25.0.1 today — a constraint would not change it), the `setuptools` that builds the bot's own
 wheel (pip's build isolation does not read `-c`; it is not in the running image), and the apt package
 `libopus0` (follows Debian's point releases).
 
