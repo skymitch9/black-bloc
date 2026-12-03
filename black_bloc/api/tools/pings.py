@@ -140,12 +140,19 @@ def spotlight_listing_row(guild: Any, row: Any, held: Any) -> dict[str, Any]:
 
 
 def onboarding_card(
-    guild: Any, result: Any, *, managed: bool, last: Any, member_only: bool = False
+    guild: Any,
+    result: Any,
+    *,
+    managed: bool,
+    last: Any,
+    member_only: bool = False,
+    member_only_said: Any = (),
 ) -> dict[str, Any]:
     return {
         "community": onboarding.is_community(guild),
         "managed": bool(managed),
         "member_only": bool(member_only),
+        "member_only_said": list(member_only_said or ()),
         "last_synced_at": last,
         "more_on_pings": int(result.more),
         "foreign_prompts": int(result.foreign),
@@ -157,6 +164,15 @@ def onboarding_card(
             for one in result.wanted
         ],
     }
+
+
+def member_only_said(bot: Any, guild: Any) -> list[str]:
+    """The switch's stored sentences for this card, so the page never keeps its own copy."""
+    said = members.staff_lines(bot, guild.id)
+    shown = onboarding.managed(bot, guild.id) and onboarding.is_community(guild)
+    if members.switched_on(bot, guild.id) and shown:
+        said.insert(0, members.onboarding_line(bot, guild.id))
+    return said
 
 
 def wanted_role(guild: Any, given: Any) -> Any:
@@ -419,6 +435,7 @@ def build_router(bot: Any) -> APIRouter:
             managed=onboarding.managed(bot, guild.id),
             last=await onboarding.last_sync(bot, guild.id),
             member_only=members.switched_on(bot, guild.id),
+            member_only_said=member_only_said(bot, guild),
         )
 
     @router.post("/onboarding/sync")

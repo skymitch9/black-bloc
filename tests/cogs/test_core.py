@@ -481,13 +481,13 @@ async def test_find_a_setting_is_offered_only_on_the_group_that_outgrew_the_pick
 
     chat = FakeInteraction(bot, lead)
     await choose(groups, chat, ["chat"])
-    pings = FakeInteraction(bot, lead)
-    await choose(groups, pings, ["pings"])
+    youtube = FakeInteraction(bot, lead)
+    await choose(groups, youtube, ["youtube"])
 
     assert has_button(chat.view, "Find a setting…")
-    assert not has_button(pings.view, "Find a setting…")
+    assert not has_button(youtube.view, "Find a setting…")
     assert "25 of 172 — the rest are on the site" in placeholders(chat.view)
-    assert "A setting…" in placeholders(pings.view)
+    assert "A setting…" in placeholders(youtube.view)
 
 
 async def test_find_a_setting_filters_and_says_so_when_nothing_matches(bot, cog, lead):

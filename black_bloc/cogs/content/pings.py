@@ -24,8 +24,10 @@ from ...panels import (
     confirm_items,
     db_up,
     opened,
+    page_count,
     retire,
     still_staff,
+    wanted_page,
 )
 from ...settings_store import (
     BUTTON_BLOCK_DEFAULTS,
@@ -68,6 +70,7 @@ PANEL_INTRO = (
 )
 SITE_BUTTON = "Open on the site"
 FOLLOW_PLACEHOLDER = "Follow a streamer…"
+FOLLOW_PAGE = "Follow a streamer… — {page} of {pages}"
 UNFOLLOW_PLACEHOLDER = "Stop following…"
 STREAMER_PLACEHOLDER = "A streamer…"
 GIVE_PLACEHOLDER = "Give somebody a ping role…"
@@ -194,6 +197,7 @@ class PingsPanel(Panel):
         self.member_id: int | None = None
         self.purpose = ""
         self.picked_role_id: int | None = None
+        self.page = 1
 
 
 # --- what renders ------------------------------------------------------------------------------
@@ -209,7 +213,7 @@ def panel_lines(
     staff: bool,
     streamers: Any,
     refused: str | None = None,
-    unset: str | None = None,
+    unset: Any = (),
 ) -> list[str]:
     lines = [PANEL_INTRO]
     lines.extend(pings.notification_lines(guild, actor, rows, feeds, guest=state.guest))
@@ -226,8 +230,7 @@ def panel_lines(
         lines.append(pings.STAFF_ONLY_CREATION)
     if staff:
         lines.append(pings.counts_line(streamers, rows, guild))
-        if unset:
-            lines.append(unset)
+        lines.extend(unset or ())
     return lines
 
 
@@ -261,14 +264,16 @@ async def panel_embed(bot: Any, guild: Any, actor: Any) -> tuple[discord.Embed, 
                 staff=staff,
                 streamers=streamers,
                 refused=refused,
-                unset=members.staff_line(bot, guild.id),
+                unset=members.staff_lines(bot, guild.id),
             )
         ),
     )
     return (embed, (rows, streamers, channels), state)
 
 
-async def build_panel(bot: Any, guild: Any, actor: Any) -> tuple[discord.Embed, PingsPanel]:
+async def build_panel(
+    bot: Any, guild: Any, actor: Any, page: Any = 1
+) -> tuple[discord.Embed, PingsPanel]:
     """One command, one panel: the caller's own pings, and the staff half only for staff."""
     staff = bot.store.is_staff(actor)
     embed, (rows, streamers, channels), state = await panel_embed(bot, guild, actor)
@@ -276,7 +281,16 @@ async def build_panel(bot: Any, guild: Any, actor: Any) -> tuple[discord.Embed, 
     spare = pings.followable(guild, actor, streamers, rows)
     spare_channels = pings.followable_channels(guild, actor, channels, rows)
     worn = pings.following(guild, actor, rows)
-    if state.mode_on and not state.guest and (spare or spare_channels):
+    members_only = members.switched_on(bot, guild.id)
+    offering = state.mode_on and not state.guest and bool(spare or spare_channels)
+    pages = (
+        page_count(len(spare) + len(spare_channels), pings.SELECT_CAP)
+        if offering and members_only
+        else 1
+    )
+    view.page = wanted_page(page, pages)
+    state = state._replace(page=view.page, pages=pages)
+    if offering:
         view.add_item(
             FollowPick(
                 guild,
@@ -285,11 +299,17 @@ async def build_panel(bot: Any, guild: Any, actor: Any) -> tuple[discord.Embed, 
                 row=0,
                 staff=staff,
                 channels=spare_channels,
-                onboarding_open=not members.switched_on(bot, guild.id),
+                onboarding_open=not members_only,
+                page=view.page,
+                pages=pages,
             )
         )
     if worn:
-        view.add_item(FollowPick(guild, worn, adding=False, row=1, staff=staff))
+        view.add_item(
+            FollowPick(
+                guild, worn, adding=False, row=1, staff=staff, onboarding_open=not members_only
+            )
+        )
     moves = pings.panel_buttons(state, staff=staff)
     for move in moves:
         view.add_item(MoveButton(move))
@@ -330,7 +350,7 @@ async def build_onboarding(bot: Any, guild: Any) -> tuple[discord.Embed, PingsPa
             if members.switched_on(bot, guild.id)
             else None
         ),
-    )
+    ) + members.staff_lines(bot, guild.id)
     embed = discord.Embed(title=ONBOARDING_TITLE, description=clamped(lines))
     view = PingsPanel(minutes_for(bot, guild.id))
     view.where = ONBOARDING_VIEW
@@ -485,8 +505,7 @@ def build_role_pick(
 def member_only_lines(bot: Any, guild: Any) -> list[str]:
     if not members.switched_on(bot, guild.id):
         return []
-    unset = members.staff_line(bot, guild.id)
-    return ["**members only** — on", *([unset] if unset else [])]
+    return ["**members only** — on", *members.staff_lines(bot, guild.id)]
 
 
 def settings_lines(bot: Any, guild: Any) -> list[str]:
@@ -546,8 +565,15 @@ async def render(interaction: discord.Interaction, embed: Any, view: Any, previo
     )
 
 
-async def render_panel(interaction: discord.Interaction, previous: Any = None) -> None:
-    embed, view = await build_panel(interaction.client, interaction.guild, interaction.user)
+async def render_panel(
+    interaction: discord.Interaction, previous: Any = None, page: Any = None
+) -> None:
+    embed, view = await build_panel(
+        interaction.client,
+        interaction.guild,
+        interaction.user,
+        getattr(previous, "page", 1) if page is None else page,
+    )
     await render(interaction, embed, view, previous)
 
 
@@ -603,6 +629,12 @@ async def back_to_panel(interaction: discord.Interaction, previous: Any = None) 
     if not await opened(interaction, staff=False):
         return
     await render_panel(interaction, previous)
+
+
+async def turn_page(interaction: discord.Interaction, previous: Any, step: int) -> None:
+    if not await opened(interaction, staff=False):
+        return
+    await render_panel(interaction, previous, getattr(previous, "page", 1) + step)
 
 
 async def open_streamers(interaction: discord.Interaction, previous: Any = None) -> None:
@@ -1045,6 +1077,9 @@ class MoveButton(discord.ui.Button):
         if action == pings.REFRESH:
             await refresh_where(interaction, view)
             return
+        if action in (pings.PAGE_BACK, pings.PAGE_ON):
+            await turn_page(interaction, view, -1 if action == pings.PAGE_BACK else 1)
+            return
         if action == pings.BACK:
             await back_from(interaction, view)
             return
@@ -1159,6 +1194,8 @@ class FollowPick(discord.ui.Select):
         staff: bool = False,
         channels: Any = (),
         onboarding_open: bool = True,
+        page: int = 1,
+        pages: int = 1,
     ) -> None:
         options = (
             [
@@ -1172,14 +1209,19 @@ class FollowPick(discord.ui.Select):
             if adding
             else [role_option(guild, one) for one in rows]
         )
-        shown = options[: pings.SELECT_CAP]
+        start = (page - 1) * pings.SELECT_CAP
+        shown = options[start : start + pings.SELECT_CAP]
         self.adding = adding
         super().__init__(
-            placeholder=capped_placeholder(
-                len(shown),
-                len(options),
-                pick=FOLLOW_PLACEHOLDER if adding else UNFOLLOW_PLACEHOLDER,
-                capped=capped_words(staff=staff, onboarding_open=onboarding_open),
+            placeholder=(
+                FOLLOW_PAGE.format(page=page, pages=pages)
+                if pages > 1
+                else capped_placeholder(
+                    len(shown),
+                    len(options),
+                    pick=FOLLOW_PLACEHOLDER if adding else UNFOLLOW_PLACEHOLDER,
+                    capped=capped_words(staff=staff, onboarding_open=onboarding_open),
+                )
             ),
             options=shown,
             min_values=1,

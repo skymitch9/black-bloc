@@ -1721,3 +1721,34 @@ def test_a_guest_is_not_told_about_buttons_it_does_not_have(bot, fan):
 
     assert not any("button" in line or "Follow a streamer" in line for line in guest)
     assert any("the button below turns them on" in line for line in member)
+
+
+async def test_a_guest_cannot_start_their_own_ping_role_and_no_role_is_made(bot, streamer):
+    await members_only(bot)
+    before = await kinds(bot.db)
+
+    refused = await pings.start_own_fan_role(bot, bot.guild, streamer, streams=True)
+
+    assert refused.ok is False and "Ping roles are for members" in refused.message
+    assert bot.guild.made == [] and await pings.get_fan_role(bot.db, GUILD, STREAMER) is None
+    assert await kinds(bot.db) == before
+
+
+async def test_a_member_still_starts_their_own_ping_role_with_the_switch_on(bot, streamer):
+    await members_only(bot)
+    streamer.roles = [bot.guild.get_role(MEMBER_ROLE)]
+
+    made = await pings.start_own_fan_role(bot, bot.guild, streamer, streams=True)
+
+    assert made.ok and await pings.get_fan_role(bot.db, GUILD, STREAMER) is not None
+
+
+def test_a_guest_who_streams_is_not_offered_start_my_own_ping_role():
+    guest = a_state(guest=True, streams=True)
+    member = a_state(streams=True)
+
+    assert pings.OWN_ADD_MOVE.label not in moves(guest)
+    assert pings.OWN_ADD_MOVE.label in moves(member)
+    assert moves(a_state(guest=True, streams=True, own_role=True)).count(
+        pings.OWN_DROP_MOVE.label
+    ) == 1

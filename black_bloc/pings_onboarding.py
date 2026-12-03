@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from dataclasses import dataclass, field
 from typing import Any
@@ -11,7 +12,7 @@ from . import pings
 from . import pings_members as members
 from .actionlog import log_action
 from .cogs.community.role_menus import get_menu
-from .logkinds import VIA_DISCORD, kind_via
+from .logkinds import VIA_DISCORD, VIA_WEBSITE, kind_via
 from .settings_store import PINGS_ONBOARDING_TITLE
 
 log = logging.getLogger(__name__)
@@ -23,6 +24,7 @@ REASON = "Black Bloc pings onboarding"
 SYNCED = "pings.onboarding_synced"
 FAILED = "pings.onboarding_failed"
 TOOK_OVER = "pings.onboarding_took_over"
+SYNC_KINDS = (SYNCED, kind_via(SYNCED, VIA_WEBSITE))
 NOTIFICATIONS_MENU = "notifications"
 
 NO_COMMUNITY = (
@@ -45,6 +47,13 @@ REFUSED = (
     "Discord refused the onboarding write, so nothing was changed: {why}. Black Bloc needs "
     "**Manage Server** and **Manage Roles**, and Discord will not take a prompt with no options "
     "on it. Nothing else about your pings changed."
+)
+REFUSED_EMPTY = (
+    "Discord refused to take Black Bloc's prompts off the onboarding screen, so they are still "
+    "there: {why}. Taking them off would have left the screen with no prompts at all. Black Bloc "
+    "needs **Manage Server** and **Manage Roles**; if it has them, take its prompts off by hand "
+    "in **Server Settings ▸ Onboarding**, or add a prompt of your own there, then press "
+    "**Sync now**."
 )
 CARD_MANAGED = (
     "Black Bloc keeps **{count}** onboarding prompt(s) in step with the ping roles. It never "
@@ -92,6 +101,8 @@ WROTE_REASON = "wrote"
 REFUSED_REASON = "refused"
 MEMBER_ONLY_REASON = "member_only"
 LOCKS_ATTR = "_pings_onboarding_locks"
+REFUSALS_ATTR = "_pings_onboarding_refused"
+THROUGH = frozenset({UNCHANGED_REASON, WROTE_REASON, MEMBER_ONLY_REASON, NOTHING_REASON})
 
 OPTION_TITLE_LIMIT = 100
 PROMPT_TITLE_LIMIT = 100
@@ -137,8 +148,55 @@ def our_titles(bot: Any, guild_id: int) -> tuple[str, str]:
     return (prompt_title(bot, guild_id), STREAMER_PROMPT_TITLE)
 
 
-def ours(prompt: Any, titles: tuple[str, str]) -> bool:
-    return str(getattr(prompt, "title", "")) in titles
+def ours(prompt: Any, titles: Any, stale: Any = (), owned: Any = ()) -> bool:
+    title = str(getattr(prompt, "title", ""))
+    return title in titles or (title in stale and hands_out_only(prompt, owned))
+
+
+def role_ids(option: Any) -> set[int]:
+    return {int(one) for one in getattr(option, "role_ids", ()) or ()}
+
+
+def hands_out_only(prompt: Any, owned: Any) -> bool:
+    """Every option gives ping roles and nothing else, so nobody re-purposed the prompt."""
+    options = list(getattr(prompt, "options", ()) or ())
+    return bool(options) and all(
+        role_ids(option)
+        and role_ids(option) <= set(owned)
+        and not getattr(option, "channel_ids", None)
+        for option in options
+    )
+
+
+def offers_any(prompt: Any, owned: Any) -> bool:
+    return any(role_ids(option) & set(owned) for option in getattr(prompt, "options", ()) or ())
+
+
+async def newest_sync(bot: Any, guild_id: int) -> Any:
+    """The newest `pings.onboarding_synced` row, either door; None with no database or no row."""
+    if not getattr(bot.db, "is_connected", False):
+        return None
+    cur = await bot.db.conn.execute(
+        "SELECT at, details FROM action_log WHERE guild_id = ? AND kind IN (?, ?) "
+        "ORDER BY id DESC LIMIT 1",
+        (int(guild_id), *SYNC_KINDS),
+    )
+    return await cur.fetchone()
+
+
+async def written(bot: Any, guild_id: int) -> tuple[str, ...] | None:
+    """The titles Black Bloc's last write left on the screen, off its own log row; None: never."""
+    row = await newest_sync(bot, guild_id)
+    if row is None:
+        return None
+    try:
+        found = json.loads(row["details"] or "{}")
+    except ValueError:
+        return None
+    if not isinstance(found, dict):
+        return None
+    prompts = found.get("prompts")
+    return tuple(str(one) for one in prompts) if isinstance(prompts, list) else ()
 
 
 def feed_options(bot: Any, guild: Any) -> tuple[tuple[str, tuple[int, ...], str], ...]:
@@ -246,7 +304,18 @@ async def reconcile(
     sweep stays silent unless it actually wrote or Discord refused.
     """
     async with sync_lock(bot, guild.id):
-        return await _reconcile(bot, guild, by=by, via=via, asked=asked)
+        result = await _reconcile(bot, guild, by=by, via=via, asked=asked)
+    if result.reason in THROUGH:
+        refusals(bot).pop(int(guild.id), None)
+    return result
+
+
+def refusals(bot: Any) -> dict[int, tuple[str, bool, bool]]:
+    found = getattr(bot, REFUSALS_ATTR, None)
+    if found is None:
+        found = {}
+        setattr(bot, REFUSALS_ATTR, found)
+    return found
 
 
 async def _reconcile(bot: Any, guild: Any, *, by: int | None, via: str, asked: bool) -> Result:
@@ -259,14 +328,17 @@ async def _reconcile(bot: Any, guild: Any, *, by: int | None, via: str, asked: b
     if members.switched_on(bot, guild.id):
         return await keep_off(bot, guild, by=by, via=via, asked=asked)
     wanted, more = await wanted_prompts(bot, guild)
-    titles = our_titles(bot, guild.id)
+    members.note_left(bot, guild.id, ())
+    titles = frozenset(our_titles(bot, guild.id))
+    stale = frozenset(await written(bot, guild.id) or ()) - titles
+    owned = await pings.owned_role_ids(bot, guild.id)
     try:
         current = await guild.onboarding()
     except Exception as exc:
-        return await _refused(bot, guild, exc, by=by, via=via)
+        return await _refused(bot, guild, exc, by=by, via=via, asked=asked)
     live = list(getattr(current, "prompts", ()) or [])
-    foreign = [prompt for prompt in live if not ours(prompt, titles)]
-    theirs = [as_shape(prompt) for prompt in live if ours(prompt, titles)]
+    foreign = [prompt for prompt in live if not ours(prompt, titles, stale, owned)]
+    theirs = [as_shape(prompt) for prompt in live if ours(prompt, titles, stale, owned)]
     if not wanted:
         return Result(False, NOTHING_REASON, NOTHING_TO_SAY, foreign=len(foreign))
     if theirs == [normalised(one) for one in wanted]:
@@ -278,7 +350,7 @@ async def _reconcile(bot: Any, guild: Any, *, by: int | None, via: str, asked: b
             prompts=[*foreign, *(built(one) for one in wanted)], reason=REASON
         )
     except Exception as exc:
-        return await _refused(bot, guild, exc, by=by, via=via)
+        return await _refused(bot, guild, exc, by=by, via=via, asked=asked)
     await log_action(
         bot,
         guild,
@@ -311,28 +383,37 @@ async def _reconcile(bot: Any, guild: Any, *, by: int | None, via: str, asked: b
 
 async def keep_off(bot: Any, guild: Any, *, by: int | None, via: str, asked: bool) -> Result:
     """Members only: Black Bloc's own prompts come off the screen; nobody else's are touched."""
-    said = members.onboarding_line(bot, guild.id)
-    titles = our_titles(bot, guild.id)
+    stale = frozenset(await written(bot, guild.id) or ())
+    owned = await pings.owned_role_ids(bot, guild.id)
     try:
         current = await guild.onboarding()
     except Exception as exc:
-        return await _refused(bot, guild, exc, by=by, via=via)
+        return await _refused(bot, guild, exc, by=by, via=via, asked=asked)
     live = list(getattr(current, "prompts", ()) or [])
-    foreign = [prompt for prompt in live if not ours(prompt, titles)]
-    taken = [str(getattr(prompt, "title", "")) for prompt in live if ours(prompt, titles)]
+    foreign = [prompt for prompt in live if not ours(prompt, (), stale, owned)]
+    taken = [str(getattr(prompt, "title", "")) for prompt in live if ours(prompt, (), stale, owned)]
+    left = [
+        str(getattr(prompt, "title", ""))
+        for prompt in foreign
+        if str(getattr(prompt, "title", "")) in stale and offers_any(prompt, owned)
+    ]
+    members.note_left(bot, guild.id, left)
+    said = " ".join([members.onboarding_line(bot, guild.id), *members.left_lines(bot, guild.id)])
     if not taken:
         return Result(True, MEMBER_ONLY_REASON, said, foreign=len(foreign))
     try:
         await guild.edit_onboarding(prompts=foreign, reason=REASON)
     except Exception as exc:
-        return await _refused(bot, guild, exc, by=by, via=via)
+        return await _refused(
+            bot, guild, exc, by=by, via=via, asked=asked, empty=not foreign
+        )
     await log_action(
         bot,
         guild,
         kind_via(SYNCED, via),
         actor=by,
         details={
-            "prompts": [],
+            "prompts": left,
             "options": [],
             "foreign_kept": len(foreign),
             "more_on_pings": 0,
@@ -346,18 +427,32 @@ async def keep_off(bot: Any, guild: Any, *, by: int | None, via: str, asked: boo
 
 
 async def _refused(
-    bot: Any, guild: Any, exc: BaseException, *, by: int | None, via: str
+    bot: Any,
+    guild: Any,
+    exc: BaseException,
+    *,
+    by: int | None,
+    via: str,
+    asked: bool = False,
+    empty: bool = False,
 ) -> Result:
+    """One row and one log-channel message per reason; a repeat on the sweep says nothing."""
     why = f"{type(exc).__name__}: {exc}"
+    said = (REFUSED_EMPTY if empty else REFUSED).format(why=why[:200])
+    seen = refusals(bot)
+    mark = (why, empty, members.switched_on(bot, guild.id))
+    if seen.get(int(guild.id)) == mark and not asked:
+        return Result(False, REFUSED_REASON, said)
+    seen[int(guild.id)] = mark
     log.warning("pings: Discord refused the onboarding write — %s", why)
     await log_action(
         bot,
         guild,
         kind_via(FAILED, via),
         actor=by,
-        details={"reason": why, "via": via},
+        details={"reason": why, "via": via, **({"empty": True} if empty else {})},
     )
-    return Result(False, REFUSED_REASON, REFUSED.format(why=why[:200]))
+    return Result(False, REFUSED_REASON, said)
 
 
 async def take_over(bot: Any, guild: Any, *, by: int | None, via: str) -> bool:
@@ -422,11 +517,5 @@ def card_lines(
 
 async def last_sync(bot: Any, guild_id: int) -> str | None:
     """The Logs table is the one home for when this last happened — no second timestamp key."""
-    if not getattr(bot.db, "is_connected", False):
-        return None
-    cur = await bot.db.conn.execute(
-        "SELECT at FROM action_log WHERE guild_id = ? AND kind LIKE ? ORDER BY id DESC LIMIT 1",
-        (int(guild_id), f"%{SYNCED}"),
-    )
-    row = await cur.fetchone()
+    row = await newest_sync(bot, guild_id)
     return str(row["at"]) if row else None

@@ -36,8 +36,10 @@ from .knowledge import (
 from .logkinds import VIA_DISCORD, kind_via
 from .panels import KEEP_IT as KEEP_IT
 from .panels import Outcome, refusal
+from .panels import page_count as library_page_count
 from .panels import panel_minutes as library_panel_minutes
 from .panels import site_page_url as library_site_page_url
+from .panels import wanted_page as wanted_page
 from .personas import (
     COOKOUT,
     PERSONALITY_KEY,
@@ -398,15 +400,7 @@ def role_buttons(
 
 
 def page_count(total: int) -> int:
-    return max(1, -(-int(total or 0) // VOICES_PAGE))
-
-
-def wanted_page(page: Any, pages: int) -> int:
-    try:
-        asked = int(page or 1)
-    except (TypeError, ValueError):
-        asked = 1
-    return max(1, min(asked, pages))
+    return library_page_count(total, VOICES_PAGE)
 
 
 def status_lines(

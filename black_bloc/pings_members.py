@@ -12,13 +12,16 @@ from .settings_store import (
     PINGS_MEMBER_ONLY_DEFAULTS,
     PINGS_MEMBER_ONLY_KEY,
     PINGS_MEMBER_ONLY_ONBOARDING_KEY,
+    PINGS_MEMBER_ONLY_REPURPOSED_KEY,
     PINGS_MEMBER_ONLY_SAID_KEY,
+    PINGS_MEMBER_ONLY_UNMANAGED_KEY,
     PINGS_MEMBER_ONLY_UNSET_KEY,
     ROLE_AUDIT_MEMBER_ROLES_KEY,
     ROLE_AUDIT_SKIP_ROLES_KEY,
 )
 
 KEY = PINGS_MEMBER_ONLY_KEY
+LEFT_ATTR = "_pings_onboarding_left"
 
 
 def switched_on(bot: Any, guild_id: int) -> bool:
@@ -82,19 +85,67 @@ def onboarding_line(bot: Any, guild_id: int) -> str:
     return word(bot, guild_id, PINGS_MEMBER_ONLY_ONBOARDING_KEY)
 
 
+def unmanaged(bot: Any, guild_id: int) -> bool:
+    """On, but onboarding is not Black Bloc's to write: whatever prompts are there stay."""
+    from .pings import ONBOARDING_MANAGED_KEY
+
+    return switched_on(bot, guild_id) and not bot.store.get(guild_id, ONBOARDING_MANAGED_KEY)
+
+
+def note_left(bot: Any, guild_id: int, titles: Any) -> None:
+    """What the last members-only pass had to leave on the screen; memory, like the refusals."""
+    found = getattr(bot, LEFT_ATTR, None)
+    if found is None:
+        found = {}
+        setattr(bot, LEFT_ATTR, found)
+    if titles:
+        found[int(guild_id)] = tuple(str(one) for one in titles)
+    else:
+        found.pop(int(guild_id), None)
+
+
+def left(bot: Any, guild_id: int) -> tuple[str, ...]:
+    return tuple((getattr(bot, LEFT_ATTR, None) or {}).get(int(guild_id), ()))
+
+
+def left_lines(bot: Any, guild_id: int) -> list[str]:
+    from .pings import ONBOARDING_MANAGED_KEY
+
+    titles = left(bot, guild_id)
+    if not (
+        titles and switched_on(bot, guild_id) and bot.store.get(guild_id, ONBOARDING_MANAGED_KEY)
+    ):
+        return []
+    named = ", ".join(f"**{escape_markdown(one)}**" for one in titles)
+    return [word(bot, guild_id, PINGS_MEMBER_ONLY_REPURPOSED_KEY, prompts=named)]
+
+
 def staff_line(bot: Any, guild_id: int) -> str | None:
     return word(bot, guild_id, PINGS_MEMBER_ONLY_UNSET_KEY) if unset(bot, guild_id) else None
+
+
+def staff_lines(bot: Any, guild_id: int) -> list[str]:
+    found = [staff_line(bot, guild_id)]
+    if unmanaged(bot, guild_id):
+        found.append(word(bot, guild_id, PINGS_MEMBER_ONLY_UNMANAGED_KEY))
+    found.extend(left_lines(bot, guild_id))
+    return [one for one in found if one]
 
 
 __all__ = [
     "KEY",
     "is_guest",
+    "left",
+    "left_lines",
     "member_ids",
+    "note_left",
     "onboarding_line",
     "refusal",
     "role_name",
     "staff_line",
+    "staff_lines",
     "switched_on",
+    "unmanaged",
     "unset",
     "word",
 ]

@@ -24,6 +24,7 @@ import {
   askForm,
   badge,
   bar,
+  boldParts,
   button,
   card,
   closeDrawer,
@@ -153,8 +154,6 @@ const ONBOARDING_NO_COMMUNITY = 'This server is not a Community server, so Disco
   + 'members opt in from /pings.';
 const ONBOARDING_OFF = 'The bot is not managing onboarding. pings_onboarding_managed above turns it on.';
 const ONBOARDING_NEVER = 'Not written yet.';
-const ONBOARDING_MEMBER_ONLY = 'Members only is on, so the bot keeps the ping roles off the '
-  + 'onboarding screen; members pick them on /pings. pings_member_only turns it off.';
 const ONBOARDING_NOTHING = 'Nothing to put on the screen yet — set up the Events role or the '
   + 'raid-train role first.';
 
@@ -1368,11 +1367,12 @@ function setupCard(say) {
 
 function onboardingLines(found) {
   if (!found) return [ONBOARDING_NO_COMMUNITY];
+  const said = found.member_only_said || [];
   const lines = [];
   if (!found.managed) lines.push(ONBOARDING_OFF);
   if (!found.community) lines.push(ONBOARDING_NO_COMMUNITY);
-  if (lines.length) return lines;
-  if (found.member_only) return [ONBOARDING_MEMBER_ONLY];
+  if (lines.length) return [...lines, ...said];
+  if (found.member_only) return said;
   if (!(found.prompts || []).length) return [ONBOARDING_NOTHING];
   for (const prompt of found.prompts) {
     lines.push(`${prompt.title} — ${(prompt.options || []).join(', ') || 'nothing yet'}`);
@@ -1385,7 +1385,7 @@ function onboardingLines(found) {
 }
 
 function onboardingCard(say, found) {
-  const lines = onboardingLines(found).map((text) => el('p', { class: 'field-help', text }));
+  const lines = onboardingLines(found).map((text) => el('p', { class: 'field-help' }, boldParts(text)));
   const last = el('p', {
     class: 'field-help mono',
     text: found && found.last_synced_at

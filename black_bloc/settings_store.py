@@ -10917,6 +10917,8 @@ PINGS_MEMBER_ONLY_KEY = "pings_member_only"
 PINGS_MEMBER_ONLY_SAID_KEY = "pings_member_only_said"
 PINGS_MEMBER_ONLY_ONBOARDING_KEY = "pings_member_only_onboarding_said"
 PINGS_MEMBER_ONLY_UNSET_KEY = "pings_member_only_unset_said"
+PINGS_MEMBER_ONLY_UNMANAGED_KEY = "pings_member_only_unmanaged_said"
+PINGS_MEMBER_ONLY_REPURPOSED_KEY = "pings_member_only_repurposed_said"
 PINGS_MEMBER_ONLY_MARATHON_KEY = "pings_member_only_marathon_said"
 PINGS_MEMBER_ONLY_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
     PINGS_MEMBER_ONLY_SAID_KEY: (
@@ -10930,8 +10932,9 @@ PINGS_MEMBER_ONLY_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
         "Members only is on, so Black Bloc keeps the ping roles off Discord's onboarding screen; "
         "members pick them on /pings.",
         (),
-        "what the /pings Onboarding card and its Sync now say while pings_member_only is on and "
-        "Black Bloc keeps the ping roles off Discord's onboarding screen",
+        "what the /pings Onboarding card, its Sync now and the Go-live page's onboarding card "
+        "say while pings_member_only is on and Black Bloc keeps the ping roles off Discord's "
+        "onboarding screen",
     ),
     PINGS_MEMBER_ONLY_UNSET_KEY: (
         "Members only is on, but the role audit has no member role set "
@@ -10939,6 +10942,26 @@ PINGS_MEMBER_ONLY_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
         (),
         "what staff see on /pings while pings_member_only is on and role_audit_member_role_ids "
         "is blank, so the switch refuses nobody",
+    ),
+    PINGS_MEMBER_ONLY_UNMANAGED_KEY: (
+        "Members only is on, but Black Bloc is not managing onboarding "
+        "(pings_onboarding_managed is off), so any ping-role prompts already on Discord's "
+        "onboarding screen are still there for anybody to pick. Turn pings_onboarding_managed "
+        "on, or take them off in **Server Settings ▸ Onboarding**.",
+        (),
+        "what staff see on /pings and the Go-live page's onboarding card while "
+        "pings_member_only is on and pings_onboarding_managed is off, so Black Bloc leaves "
+        "Discord's onboarding screen exactly as it is",
+    ),
+    PINGS_MEMBER_ONLY_REPURPOSED_KEY: (
+        "Members only is on, but staff have put options of their own on {prompts}, so Black "
+        "Bloc left it on Discord's onboarding screen and the ping roles on it are still there "
+        "for anybody to pick. Take them off it in **Server Settings ▸ Onboarding**.",
+        ("prompts",),
+        "what staff see on /pings, its Sync now and the Go-live page's onboarding card while "
+        "pings_member_only is on and a prompt Black Bloc wrote now carries staff's own options "
+        "beside ping roles, so Black Bloc leaves it on Discord's onboarding screen. It takes "
+        "{prompts}",
     ),
     PINGS_MEMBER_ONLY_MARATHON_KEY: (
         "The Marathon role is for members, so nothing was changed. You need the **{role}** role "
@@ -10956,10 +10979,11 @@ KEY_TYPES[PINGS_MEMBER_ONLY_KEY] = "bool"
 KEY_TYPES.update({key: "text" for key in PINGS_MEMBER_ONLY_WORDS})
 KEY_HELP[PINGS_MEMBER_ONLY_KEY] = (
     "whether only people with the role audit's member role (role_audit_member_role_ids) may give "
-    "themselves a ping role or the Marathon role. off — the default — changes nothing; on keeps "
-    "the Events, raid-train and streamer roles off Discord's onboarding screen and refuses "
-    "anybody the role audit would list on /pings and on the Marathon role button. Roles already "
-    "worn stay, and staff can still give anybody a role"
+    "themselves a ping role or the Marathon role. off — the default — changes nothing; on "
+    "refuses anybody the role audit would list on /pings and on the Marathon role button and, "
+    "while pings_onboarding_managed is on, takes Black Bloc's own Events, raid-train and "
+    "streamer prompts off Discord's onboarding screen (with it off, that screen is left exactly "
+    "as it is). Roles already worn stay, and staff can still give anybody a role"
 )
 KEY_HELP.update({key: said for key, (_, _, said) in PINGS_MEMBER_ONLY_WORDS.items()})
 TEXT_CHECKS.update(
