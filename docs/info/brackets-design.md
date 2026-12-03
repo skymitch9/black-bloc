@@ -490,8 +490,10 @@ A thread the bot cannot read is `brackets.thread_failed` once a run, worded as a
 in the thread at the start (`brackets_start_ping`); in a rehearsal it is named, pings nobody, and `brackets.would_ping`
 is logged. A member is DM'd (`brackets_thread.tell`) — never the organiser who made the move (review fix 12) — when an
 organiser removes them (`brackets_dm_removed`), DQs them
-(`_dq`), drops them (`_dropped`), decides or corrects their set — Decide, a forfeit, an organiser's report
-(`_decided`, both players) — or resets it (`_reset`, both players); the organiser's optional reason follows as
+(`_dq`), drops them (`_dropped`), decides or corrects their set — Decide, a forfeit~~, an organiser's report~~
+(`_decided`, both players) — *(2026-12-03, branch `brackets-dm-archive`: an organiser's plain Report now sends
+`brackets_dm_reported` / `brackets_dm_report_changed` from both doors, once per decision, behind
+`brackets_report_dm` — §R1)* — or resets it (`_reset`, both players); the organiser's optional reason follows as
 `brackets_dm_reason`. Sent only when the mode is `on` AND the tournament's thread is not a rehearsal (`live`); otherwise
 `brackets.would_dm` is logged and nothing is sent; a DM that cannot land is `brackets.dm_failed`. Both rows carry
 `text` (the DM as rendered) and `reason` (the organiser's); `dm_failed` also `why` (review fix 6).
@@ -952,8 +954,10 @@ fix 2: Back to pools then Advance refills it, by rebuilding the final)*.
 63. **Add a member by picker is staff-only**: `/api/ref/members` is a staff route; a TO with the role but no staff role
     adds guests by name (or members sign themselves up).
 64. **The reason routes read the set's players BEFORE the move** and tell after success; a refused move tells nobody.
-    An organiser's plain Report on someone else's set from the site is NOT DM'd (the brief named DQ / drop / remove /
-    override / reset; Discord's Report form does DM `_decided`) — §H.
+    ~~An organiser's plain Report on someone else's set from the site is NOT DM'd (the brief named DQ / drop / remove /
+    override / reset; Discord's Report form does DM `_decided`) — §H.~~ *(Reversed 2026-12-03, branch
+    `brackets-dm-archive`, owner's pick from the §H list: both doors DM it through one sender, decided once inside the
+    move — §R1. Why it flipped: the owner asked for it; the site was the only door that stayed silent.)*
 65. **Let it stand only when the organiser is not playing in the set**: playing, their confirm is the opponent's.
 66. **The drop line is not drawn**: lines follow `winner_to` only; who drops where is in the set cards and Discord.
 67. **A void grand-final reset is not drawn**; the reset set shows while it may still be played. *(Widened by review fix 2: no set nobody will play is drawn — decision 73.)*
@@ -1013,10 +1017,36 @@ reset ~~(layer 3 — §F)~~ *(built by layer 3)*. A forum channel as the parent 
 
 **Not built in layer 3:** the **Complete** tie-order picker on the site (Complete places a round robin or Swiss tie as
 shared, as on Discord); changing the organiser (`to_user_id`) from the page; editing a set's best-of; a DM when an
-organiser's plain Report decides someone else's set from the site (decision 64); a time-zone picker on the page (times
+organiser's plain Report decides someone else's set from the site (decision 64) *(built 2026-12-03 — §R1)*; a time-zone picker on the page (times
 are the viewer's device zone, as the tracker reads by default); ~~rendering `<#id>` mentions inside a move's sentence
 (the Move answer shows the raw `<#…>`)~~ *(built by the layer-3 review fixes, decision 79)*; the `/settings` and Settings
 pages showing the ten new keys were not opened in a browser.
+
+## R. Two §H items built 2026-12-03 (branch `brackets-dm-archive`, off `main` `8ab38d74`)
+
+The owner picked two items from §H on 2026-12-03; the rest of §H stays unbuilt.
+
+### R1. An organiser's plain Report tells both players
+
+- **What was there:** Discord's Report form already DM'd `brackets_dm_decided` when the presser was not in the set
+  (`brackets_buttons.ReportModal`), with no switch, no "who", no dispute line, and once per press — two identical
+  reports DM'd twice. The site's `POST …/sets/{key}/report` DM'd nobody.
+- **Now:** `brackets_sets.report`'s organiser branch decides under the tournament's lock whether the decision is new
+  (`brackets_told.claimed`) and hands the door an `Outcome.notice`; both doors send it with
+  `brackets_thread.tell_report`. Each member player gets `brackets_dm_reported` (*{by} recorded {set} in **{name}**:
+  {result} Think it is wrong? Ask an organiser: they can reset or correct it from the set's card in the tournament
+  thread or on the Brackets page.*) or, when it replaces a result they had, `brackets_dm_report_changed` (the same with
+  *changed* and *Before that: {was}*). There is no Dispute on a complete set (§A7), so the way back is the organiser's
+  Reset… / Decide…, which the words name.
+- **Once per decision:** the same result again → nothing; two at once → one; Reset then a different result → *changed*;
+  Reset then the same result → one more *recorded* (a new decision after the Reset DM); a failed or shadowed DM still
+  counts. The memory across a Reset is `tournament_sets.told` (schema **112 → 113**), because Reset wipes the set's own
+  result.
+- **Not DM'd:** guests; the organiser who reported; a player reporting their own set (that is the player path).
+- **Shadow / rehearsal thread:** `brackets.would_dm` per player, as every bracket DM (`live`). DMs shut:
+  `brackets.dm_failed` per player.
+- **Switch:** `brackets_report_dm` (bool, **on** — the sibling bracket switches `brackets_picture`,
+  `brackets_picks_default` ship on). Off: nobody is told and nothing is marked.
 
 ## Review fixes 2026-10-07
 

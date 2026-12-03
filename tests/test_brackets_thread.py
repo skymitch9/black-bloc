@@ -15,6 +15,7 @@ from black_bloc import brackets_sets as sets
 from black_bloc import brackets_store as store_
 from black_bloc import brackets_thread as thread_
 from black_bloc.config import load_settings
+from black_bloc.panels import Outcome
 from black_bloc.settings_store import SettingsStore
 from tests.test_brackets_moves import (
     ADA,
@@ -626,6 +627,22 @@ async def test_a_rehearsal_tournament_never_dms_even_after_the_mode_goes_on(bot,
     await thread_.tell(bot, guild, await row_of(bot, tid), ADA, "brackets_dm_removed")
 
     assert guild.get_member(ADA).dms == []
+
+
+async def test_a_report_notice_is_told_only_when_the_move_went_through_and_owed_one(bot, guild):
+    await mode(bot, "on")
+    tid = await running(bot, guild, ADA, BEA, format="single", best_of_finals=3)
+    owed = {"dm": "brackets_dm_reported", "users": [ADA, TO], "set": "W1-1"}
+    owed |= {"result": "W1-1 is final: Ada wins 2–0.", "by": "Tess"}
+    tess = who(guild, TO)
+
+    await thread_.tell_report(bot, guild, Outcome(False, "no", notice=owed, value=tid), tess)
+    await thread_.tell_report(bot, guild, Outcome(True, "ok", value=tid), tess)
+    assert guild.get_member(ADA).dms == []
+
+    await thread_.tell_report(bot, guild, Outcome(True, "ok", notice=owed, value=tid), tess)
+    assert guild.get_member(ADA).dms[0].startswith("Tess recorded W1-1 in **Knuck Up 12**")
+    assert guild.get_member(TO).dms == []
 
 
 async def test_a_thread_that_cannot_be_made_is_written_down_once(bot, guild):

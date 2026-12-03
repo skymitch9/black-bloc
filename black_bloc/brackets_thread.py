@@ -849,6 +849,17 @@ async def tell(
         log.exception("brackets: the DM to %s was not recorded", wanted)
 
 
+async def tell_report(bot: Any, guild: Any, outcome: Any, actor: Any) -> None:
+    """The players of a set an organiser's Report decided, each told once per decision."""
+    notice = getattr(outcome, "notice", None)
+    if not getattr(outcome, "ok", False) or not notice:
+        return
+    row = await fresh(bot, guild, outcome.value)
+    fields = {name: value for name, value in notice.items() if name not in ("dm", "users")}
+    for user_id in notice["users"]:
+        await tell(bot, guild, row, user_id, notice["dm"], actor=actor, **fields)
+
+
 __all__ = [
     "MOVE",
     "OFF",
@@ -868,4 +879,5 @@ __all__ = [
     "sweep",
     "sync",
     "tell",
+    "tell_report",
 ]

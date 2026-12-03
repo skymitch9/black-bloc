@@ -132,6 +132,9 @@ def build_router(bot: Any) -> APIRouter:
 
         return before, after
 
+    async def told_report(guild: Any, actor: Any, outcome: Any, held: Any) -> None:
+        await brackets_thread.tell_report(bot, guild, outcome, actor)
+
     async def answered(
         request: Request,
         tournament_id: Any,
@@ -464,7 +467,13 @@ def build_router(bot: Any) -> APIRouter:
     ) -> dict[str, Any]:
         given = body_of(payload)
         return await answered(
-            request, tournament_id, sets.report, key, given.get("score_a"), given.get("score_b")
+            request,
+            tournament_id,
+            sets.report,
+            key,
+            given.get("score_a"),
+            given.get("score_b"),
+            after=told_report,
         )
 
     @router.post("/{tournament_id}/sets/{key}/dispute")

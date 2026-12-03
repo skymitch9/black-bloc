@@ -112,3 +112,22 @@ async def test_a_set_card_is_kept_across_saves_until_the_set_is_removed(db):
     assert await store_.cards(db, tid) == {"W1-1": (9001, "2026-10-07T00:00:30+00:00")}
     assert await store_.save(db, tid, after.bracket, [], ["W1-1"]) == {"W1-1": 9001}
     assert await store_.cards(db, tid) == {}
+
+
+async def test_what_a_set_was_told_outlives_its_saves_and_its_reset(db):
+    tid = await tournament(db)
+    ids = [
+        await store_.add_entrant(db, tid, f"P{n}", user_id=100 + n, added_by=7) for n in range(4)
+    ]
+    built = play.build(ids, Options(format=DOUBLE), "2026-10-07T00:00:00+00:00")
+    await store_.save(db, tid, built.bracket, built.changed, [])
+    assert await store_.told(db, tid, "W1-1") is None
+    after = play.override(
+        built.bracket, "W1-1", 7, "2026-10-07T00:01:00+00:00", score_a=2, score_b=1
+    )
+    await store_.save(db, tid, after.bracket, after.changed, after.removed)
+    await store_.set_told(db, tid, "W1-1", '{"said": "x"}')
+    undone = play.reset(after.bracket, "W1-1", 7, "2026-10-07T00:02:00+00:00")
+    await store_.save(db, tid, undone.bracket, undone.changed, undone.removed)
+    assert await store_.told(db, tid, "W1-1") == '{"said": "x"}'
+    assert await store_.told(db, tid, "Z9-9") is None

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
 from . import brackets_picks as picks_
 from . import brackets_store as store_
+from . import brackets_told as told_
 from .brackets import access, play, pools
 from .brackets.model import (
     COMPLETE,
@@ -162,7 +164,7 @@ async def report(
         if side is None:
             if not access.may_run(bot.store, guild, actor):
                 raise stop(bot, guild, "brackets_not_in_set_said", "not_in_set", 403, set=match.key)
-            return await overridden(
+            outcome = await overridden(
                 bot,
                 guild,
                 actor,
@@ -174,6 +176,12 @@ async def report(
                 score_a=score_of(score_a),
                 score_b=score_of(score_b),
             )
+            after = (await store_.bracket(bot.db, row)).matches[match.key]
+            was = final_words(bot, guild, people, match) if match.state == COMPLETE else None
+            notice = await told_.claimed(
+                bot, guild, row, match, after, was, outcome.message, actor, people
+            )
+            return replace(outcome, notice=notice)
         moved = engine(
             bot,
             guild,
