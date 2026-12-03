@@ -371,3 +371,38 @@ async def test_unmarking_keeps_the_row_and_marking_again_brings_back_the_same_st
     assert back.ok and back.value == done.value
     assert (await people_of(bot, marathon, "Pre-show"))[0]["user_id"] == -done.value
     assert len(await rows_of(bot, "marathon.baf_name_marked")) == 2
+
+
+async def test_a_baf_name_hosts_event_rows_name_only_real_members_made_and_called_off(
+    bot, cog, monkeypatch
+):
+    monkeypatch.setattr(bot.guild, "get_member", lambda user_id: None)
+    for key, value in (
+        ("marathon_match_hosts", True),
+        ("marathon_hosts_count_as_ours", True),
+        ("marathon_event_mode_default", "both"),
+    ):
+        await bot.store.set(GUILD, key, value)
+    cog.client.runs_given = [
+        a_run(3, 120, game="Pre-show", people=(("Nobody", None, "runner"), (CREW, None, "host"))),
+    ]
+    marathon = await ready(bot, cog)
+    done = await names.mark_baf_name(bot, bot.guild, FakeActor(), marathon, CREW)
+    assert done.ok, done.message
+    await follow(bot, cog, marathon)
+    gone = await names.unmark_by_id(bot, bot.guild, FakeActor(), marathon, done.value)
+    assert gone.ok, gone.message
+
+    cur = await bot.db.conn.execute(
+        "SELECT kind, target_id, details FROM action_log WHERE kind LIKE 'marathon.host_event%'"
+    )
+    rows = [
+        (row["kind"], row["target_id"], json.loads(row["details"])) for row in await cur.fetchall()
+    ]
+    assert {kind for kind, _, _ in rows} >= {
+        "marathon.host_event_made",
+        "marathon.host_event_cancelled",
+    }
+    for _kind, target, details in rows:
+        assert target is None
+        assert details["members"] == []

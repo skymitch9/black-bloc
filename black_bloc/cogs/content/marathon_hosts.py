@@ -166,10 +166,14 @@ async def host_fields(bot: Any, guild: Any, marathon: Any, block: mhh.Block) -> 
     )
 
 
+def members_of(record: dict[str, Any]) -> list[int]:
+    return [one for one in record["hosts"] if not mt.is_generic(one)]
+
+
 def details_of(marathon: Any, record: dict[str, Any], **extra: Any) -> dict[str, Any]:
     return {
         "marathon_id": marathon["id"],
-        "members": list(record["hosts"]),
+        "members": members_of(record),
         "runs": list(record["runs"]),
     } | extra
 
@@ -315,7 +319,7 @@ async def _cancelled(
 
     event_id = record["event_id"]
     cancelled, trouble = await call_off(bot, guild, event_id, reason, actor=actor, via=via)
-    target = record["hosts"][0] if record["hosts"] else None
+    target = next(iter(members_of(record)), None)
     if not cancelled:
         if trouble:
             await log_action(
