@@ -688,3 +688,53 @@ async def test_the_staff_view_lists_the_marked_names_and_stops_one_from_the_list
     pairing = await cogmod.pairing_by_id(bot.db, GUILD, paired.value)
     undone = await cogmod.unpair_runner(bot, bot.guild, FakeActor(), marathon, pairing)
     assert undone.message.endswith(mt.UNPAIRED_MARK_BACK.format(runner="loner"))
+
+
+async def test_the_count_as_baf_card_clips_a_long_question_and_long_labels(bot, cog):  # noqa: F811
+    from black_bloc.panels import ConfirmButton
+
+    marathon = await added(bot)
+    race = await run_named(bot, marathon, "Super Mario 64")
+    await bot.store.set(GUILD, "marathon_people_baf_name_confirm", "{runner} " + "x" * 1500)
+    await bot.store.set(GUILD, "marathon_people_button_baf_name_yes", "y" * 200)
+    await bot.store.set(GUILD, "marathon_people_button_back", "b" * 200)
+    _, view = await people.build_people(
+        bot, bot.guild, FakeActor(), marathon["id"], run_id=race["id"], person="TheKing"
+    )
+    (mark,) = [one for one in view.children if getattr(one, "action", None) == people.BAF_NAME]
+
+    asked = FakeInteraction(bot, FakeActor(), bot.guild)
+    await mark.callback(asked)
+
+    question = asked.edits[-1]["embed"].fields[-1].value
+    assert len(question) == 1024 and question.startswith("TheKing xxx")
+    yes, back = [one for one in asked.view.children if isinstance(one, ConfirmButton)]
+    assert (yes.label, back.label) == ("y" * 80, "b" * 80)
+
+
+async def test_twenty_six_marked_names_say_the_rest_are_on_the_site(bot, cog):  # noqa: F811
+    from black_bloc.cogs.content.marathon_baf_names import mark_baf_name
+
+    marathon = await get_marathon(bot.db, GUILD, (await added(bot))["id"])
+    for index in range(26):
+        assert (await mark_baf_name(bot, bot.guild, FakeActor(), marathon, f"Name {index:02}")).ok
+
+    _, view = await people.build_people(bot, bot.guild, FakeActor(), marathon["id"])
+    (pick,) = [one for one in view.children if isinstance(one, people.MarkedPick)]
+    assert len(pick.options) == mp.SELECT_CAP
+    assert pick.placeholder == "25 of 26 — the rest are on the site"
+
+
+async def test_the_marked_names_list_writes_no_link_and_no_mention(bot, cog):  # noqa: F811
+    from black_bloc.cogs.content.marathon_baf_names import mark_baf_name
+
+    marathon = await get_marathon(bot.db, GUILD, (await added(bot))["id"])
+    for name in ("[Click](https://example.com/x)", "@everyone"):
+        assert (await mark_baf_name(bot, bot.guild, FakeActor(), marathon, name)).ok
+    stored = [row["runner_name"] for row in await cogmod.baf_names_of(bot.db, GUILD)]
+
+    embed, _ = await people.build_people(bot, bot.guild, FakeActor(), marathon["id"])
+    assert "](" not in embed.description and "https://" not in embed.description
+    assert "@everyone" not in embed.description
+    assert "@​everyone" in embed.description
+    assert any("](" in one for one in stored) and "@everyone" in stored

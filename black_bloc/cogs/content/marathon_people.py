@@ -19,6 +19,7 @@ from ...panels import (
     Outcome,
     Panel,
     answer,
+    capped_placeholder,
     clamped,
     confirm,
     confirm_items,
@@ -447,7 +448,9 @@ async def build_people(
     marked = await marked_of(bot, guild)
     if marked:
         lines += ["", mp.MARKED_HEAD.format(names=", ".join(marked_word(one) for one in marked))]
-        view.add_item(MarkedPick(marked[: mp.SELECT_CAP], unmark_label(bot, guild)))
+        shown = marked[: mp.SELECT_CAP]
+        pick = capped_placeholder(len(shown), len(marked), pick=unmark_label(bot, guild))
+        view.add_item(MarkedPick(shown, pick))
     if wanted is not None:
         if len(wanted.runs) > mp.SELECT_CAP:
             lines.append(
@@ -465,11 +468,10 @@ async def marked_of(bot: Any, guild: Any) -> list[dict[str, Any]]:
 
 
 def marked_word(one: dict[str, Any]) -> str:
+    name = f"**{mt.baf_name_text({'name': one['runner_name']})}**"
     if one["paired_to"] is None:
-        return f"**{one['runner_name']}**"
-    return mp.MARKED_PAIRED.format(
-        name=f"**{one['runner_name']}**", member=f"<@{one['paired_to']}>"
-    )
+        return name
+    return mp.MARKED_PAIRED.format(name=name, member=f"<@{one['paired_to']}>")
 
 
 def unmark_label(bot: Any, guild: Any) -> str:
@@ -793,14 +795,14 @@ async def ask_baf_name(interaction: discord.Interaction, view: Any) -> None:
         panel_like(view, bot, guild),
         embed,
         confirm_items(
-            yes=words(bot, guild.id, MARATHON_PEOPLE_BUTTON_BAF_NAME_YES_KEY),
-            no=words(bot, guild.id, MARATHON_PEOPLE_BUTTON_BACK_KEY),
+            yes=words(bot, guild.id, MARATHON_PEOPLE_BUTTON_BAF_NAME_YES_KEY)[:80] or "…",
+            no=words(bot, guild.id, MARATHON_PEOPLE_BUTTON_BACK_KEY)[:80] or "…",
             on_yes=lambda one, card: people_move(one, card, doing),
             on_no=reopen,
             row=2,
         ),
         view,
-        question=found.message,
+        question=found.message[:1024],
     )
 
 
