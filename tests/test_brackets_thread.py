@@ -1231,3 +1231,141 @@ async def test_the_old_thread_word_drops_the_picture_too(bot, guild):
     await moved(bot, guild, tid, thread_.move_home, actor=STAFF)
 
     assert old.messages[0].attachments == []
+
+
+async def finished(bot, guild):
+    tid = await running(bot, guild, ADA, BEA, format="single", best_of_finals=3)
+    await moved(bot, guild, tid, sets.report, "W1-1", 2, 1, actor=ADA)
+    await moved(bot, guild, tid, sets.confirm_report, "W1-1", actor=BEA)
+    return tid
+
+
+def watched(thread):
+    """Each thread edit, with the starter card's words at that moment."""
+    seen = []
+    edit = thread.edit
+
+    async def recorded(**kwargs):
+        seen.append((kwargs, thread.messages[0].embed.description))
+        await edit(**kwargs)
+
+    thread.edit = recorded
+    return seen
+
+
+async def test_complete_archives_the_thread_after_its_final_card_and_never_locks_it(bot, guild):
+    tid = await finished(bot, guild)
+    thread = the_thread(bot)
+    seen = watched(thread)
+
+    await moved(bot, guild, tid, moves.complete)
+
+    assert thread.archived is True and getattr(thread, "locked", False) is False
+    [(made, starter)] = seen
+    assert made["archived"] is True and "locked" not in made
+    assert "1. Ada" in starter and "2. Bea" in starter
+
+
+async def test_reopen_brings_the_thread_back_and_a_second_complete_archives_it_again(bot, guild):
+    tid = await finished(bot, guild)
+    await moved(bot, guild, tid, moves.complete)
+    thread = the_thread(bot)
+
+    await moved(bot, guild, tid, moves.reopen)
+    assert thread.archived is False
+
+    await moved(bot, guild, tid, moves.complete)
+    assert thread.archived is True
+
+
+async def test_cancel_after_complete_opens_the_thread_and_restore_archives_it_again(bot, guild):
+    tid = await finished(bot, guild)
+    await moved(bot, guild, tid, moves.complete)
+    thread = the_thread(bot)
+
+    await moved(bot, guild, tid, moves.cancel)
+    assert thread.archived is False
+
+    await moved(bot, guild, tid, moves.restore)
+    assert thread.archived is True
+
+
+async def test_switched_off_a_complete_thread_stays_open(bot, guild):
+    await bot.store.set(GUILD, "brackets_archive_on_complete", False)
+    tid = await finished(bot, guild)
+
+    await moved(bot, guild, tid, moves.complete)
+
+    assert the_thread(bot).archived is False
+
+
+async def test_a_member_reviving_the_thread_is_left_alone_by_the_minute_and_the_boot_pass(
+    bot, guild
+):
+    tid = await finished(bot, guild)
+    await moved(bot, guild, tid, moves.complete)
+    thread = the_thread(bot)
+    before = await rows(bot.db)
+    thread.archived = False
+
+    await thread_.sweep(bot, guild)
+    await thread_.sweep(bot, guild, full=True)
+
+    assert thread.archived is False
+    assert await rows(bot.db) == before
+    row = await row_of(bot, tid)
+    assert (row["state"], row["thread_id"]) == ("complete", thread.id)
+
+
+async def test_on_a_real_thread_the_archive_works_the_same(bot, guild):
+    await mode(bot, "on")
+    tid = await finished(bot, guild)
+
+    await moved(bot, guild, tid, moves.complete)
+
+    assert the_thread(bot, KNUCK_UP).archived is True
+
+
+async def test_an_archive_discord_refuses_is_one_important_row_and_the_complete_stands(
+    bot, guild
+):
+    tid = await finished(bot, guild)
+    thread = the_thread(bot)
+
+    async def refused(**kwargs):
+        if kwargs.get("archived") is True:
+            raise no_access()
+
+    thread.edit = refused
+    await moved(bot, guild, tid, moves.complete)
+    await thread_.follow(bot, guild, tid, Outcome(True, "", value=tid), move="complete")
+
+    [failed] = kinds(await rows(bot.db), "brackets.archive_failed")
+    assert (failed["tournament"], failed["thread"]) == (tid, thread.id)
+    assert "403" in failed["reason"]
+    assert (await row_of(bot, tid))["state"] == "complete"
+
+
+async def test_a_starter_that_did_not_take_its_final_words_keeps_the_thread_open(bot, guild):
+    tid = await finished(bot, guild)
+    thread = the_thread(bot)
+    thread.broken[thread.messages[0].id] = server_error()
+
+    await moved(bot, guild, tid, moves.complete)
+
+    assert thread.archived is False
+    del thread.broken[thread.messages[0].id]
+    await thread_.follow(bot, guild, tid, Outcome(True, "", value=tid), move="complete")
+    assert thread.archived is True
+
+
+async def test_test_mode_keeps_the_bot_from_archiving_a_thread_it_may_not_touch(bot, guild):
+    tid = await finished(bot, guild)
+    bot.guard = SimpleNamespace(allows_channel=lambda channel: False)
+
+    await moved(bot, guild, tid, moves.complete)
+    await thread_.follow(bot, guild, tid, Outcome(True, "", value=tid), move="complete")
+
+    assert the_thread(bot).archived is False
+    [would] = kinds(await rows(bot.db), "brackets.would_archive")
+    assert would["thread"] == the_thread(bot).id

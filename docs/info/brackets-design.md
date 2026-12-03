@@ -1010,8 +1010,9 @@ called set), conflicts and waves, printing.
 
 **Not built in layer 2** (the old §E or the brief named them; each is a small follow-up): ~~the staff **Move to
 #knuck-up** button for a thread made in shadow~~ *(built by the layer-2 review fixes, §E)*; the **Complete** tie-order select for a round robin or Swiss tie
-(Complete places a tie as shared); editing a tournament's options from Discord (the site's `PATCH` does it); archiving
-or locking the thread when a tournament completes or is cancelled; a per-tournament ping role (one global
+(Complete places a tie as shared); editing a tournament's options from Discord (the site's `PATCH` does it); ~~archiving
+or locking the thread when a tournament completes or is cancelled~~ *(archiving on complete built 2026-12-03 — §R2;
+locking, and anything on cancel, still not built)*; a per-tournament ping role (one global
 `brackets_ping_role_id`); a DM to a check-in no-show; the reason field on the website's DQ / drop / remove / override /
 reset ~~(layer 3 — §F)~~ *(built by layer 3)*. A forum channel as the parent is coded but no test exercises it.
 
@@ -1047,6 +1048,22 @@ The owner picked two items from §H on 2026-12-03; the rest of §H stays unbuilt
   `brackets.dm_failed` per player.
 - **Switch:** `brackets_report_dm` (bool, **on** — the sibling bracket switches `brackets_picture`,
   `brackets_picks_default` ship on). Off: nobody is told and nothing is marked.
+
+### R2. A complete tournament's thread is archived
+
+- **When:** at the end of every thread sync of a tournament whose state is `complete` (Complete, and Restore back to
+  complete), after the starter card took its placings and the cards their final words — and not while the starter's
+  last edit failed. **Archived, never locked, never deleted.**
+- **Back:** any sync opens an archived thread first (`find_thread`, unchanged), so **Reopen** opens it and leaves it
+  open; **Cancel** from complete leaves it open; a later sync of a still-complete tournament opens, edits, archives.
+- **Members:** a message in the archived thread re-opens it (Discord) and the bot leaves it so — the minute tick and
+  the boot pass walk only live tournaments, and nothing is stored about the archive.
+- **Shadow:** a rehearsal thread is archived for real (it is in the rehearsal home, where every card already posts).
+  Test mode: a thread the guard does not allow → `brackets.would_archive`, nothing done. A refusal →
+  `brackets.archive_failed` (IMPORTANT), once per tournament and reason a run.
+- **Not built:** a boot catch-up for a restart between Complete and its follow (Discord's 7-day auto-archive closes
+  it); locking; archiving on cancel.
+- **Switch:** `brackets_archive_on_complete` (bool, **on**, as the sibling switches). Off: the thread stays open.
 
 ## Review fixes 2026-10-07
 

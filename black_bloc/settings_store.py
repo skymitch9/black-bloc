@@ -4253,6 +4253,7 @@ BRACKETS_PICKS_DEFAULT = "brackets_picks_default"
 BRACKETS_PICTURE = "brackets_picture"
 BRACKETS_PICTURE_MAX = "brackets_picture_max_entrants"
 BRACKETS_REPORT_DM = "brackets_report_dm"
+BRACKETS_ARCHIVE = "brackets_archive_on_complete"
 BRACKETS_NUMBERS: dict[str, tuple[int | None, int, int]] = {
     BRACKETS_CONFIRM_MINUTES: (12, 1, 1440),
     BRACKETS_CHECK_IN_MINUTES: (30, 5, 1440),
@@ -4290,6 +4291,7 @@ BRACKETS_BOOLS: dict[str, bool] = {
     BRACKETS_PICKS_DEFAULT: True,
     BRACKETS_PICTURE: True,
     BRACKETS_REPORT_DM: True,
+    BRACKETS_ARCHIVE: True,
 }
 BRACKETS_NAMED = ("name",)
 BRACKETS_SET = ("set",)
@@ -5354,6 +5356,10 @@ KEY_HELP.update(
         BRACKETS_REPORT_DM: (
             "whether both players are DM'd when an organiser's Report decides or changes their "
             "set; on by default. Off tells nobody"
+        ),
+        BRACKETS_ARCHIVE: (
+            "whether a tournament's thread is archived once it is complete and its final cards are "
+            "in; on by default. Reopen opens it again. Off leaves it open"
         ),
         **{key: said for key, (_, _, said) in BRACKETS_WORDS.items()},
     }

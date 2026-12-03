@@ -1072,6 +1072,7 @@ export const LABELS = {
   brackets_report_dm: "Whether an organiser's Report DMs both players",
   brackets_dm_reported: "The DM when an organiser's Report decides a set",
   brackets_dm_report_changed: "The DM when an organiser's Report changes a set's result",
+  brackets_archive_on_complete: "Whether a complete tournament's thread is archived",
   brackets_picks_lock_line: "The starter card's picks line before the lock",
   brackets_picks_open_line: "The starter card's picks line with no lock time",
   brackets_picks_locked_line: "The starter card's picks line once locked",
