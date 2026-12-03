@@ -1276,6 +1276,57 @@ async def test_the_member_rule_preview_reads_while_off_and_the_rule_leaves_sky_o
     assert holders_of(client)["sky"]["left_out"] is False
 
 
+async def test_the_except_preview_reads_while_off_and_the_except_role_keeps_sky_baf(
+    client, sign_in, web, cog, wf
+):
+    from functools import partial
+
+    from black_bloc.cogs.content.marathon_announce import roles_changed
+    from tests.api.conftest import WebRole
+
+    assert not client.get("/api/marathons/optout-except").is_success
+    sign_in(client)
+    await staff_role_on_sky(web, wf)
+    aunties = WebRole(6400, "Aunties / Uncles", position=4)
+    web.guild.roles.append(aunties)
+    web.guild.get_member(SKY).roles.append(aunties)
+    web.store.on_change("marathon_optout_except_role_ids", partial(roles_changed, web))
+    marathon_id = add(client).json()["id"]
+    people = f"/api/marathons/{marathon_id}/people"
+    put = client.put("/api/settings/marathon_optout_role_ids", json={"value": ["6100"]})
+    assert put.status_code == 200, put.text
+    assert not person(client.get(people).json(), "Sky")[1]
+
+    off = client.get("/api/marathons/optout-except")
+
+    assert off.status_code == 200, off.text
+    found = off.json()
+    assert found["on"] is False and found["except_role_ids"] == []
+    assert found["optout_role_ids"] == ["6100"]
+    (sky,) = found["holders"]
+    assert sky | {"member_name": None} == {
+        "user_id": str(SKY),
+        "username": "sky",
+        "member_name": None,
+        "optout_roles": ["Staff"],
+        "except_roles": [],
+        "roles_above": ["Aunties / Uncles"],
+        "override": False,
+        "left_out": True,
+    }
+
+    put = client.put("/api/settings/marathon_optout_except_role_ids", json={"value": ["6400"]})
+
+    assert put.status_code == 200, put.text
+    on = client.get("/api/marathons/optout-except").json()
+    assert on["on"] is True and on["except_role_ids"] == ["6400"]
+    assert on["holders"][0]["except_roles"] == ["Aunties / Uncles"]
+    assert on["holders"][0]["left_out"] is False
+    sky, baf = person(client.get(people).json(), "Sky")
+    assert baf and sky["user_id"] == str(SKY) and sky["baf_rule"] is None
+    assert (await web_row(wf, web, "web.marathon.role_opted_in"))["members"] == [SKY]
+
+
 async def test_the_override_refuses_in_words(client, sign_in, web, cog, wf):
     sign_in(client)
     stranger = client.post("/api/marathons/baf-override/424242")

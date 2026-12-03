@@ -544,7 +544,8 @@ async def role_rematch(
 
 
 async def roles_changed(bot: Any, guild_id: Any, key: str, value: Any, by: Any) -> None:
-    """marathon_optout_role_ids or marathon_member_role_ids was changed."""
+    """marathon_optout_role_ids, marathon_member_role_ids or marathon_optout_except_role_ids was
+    changed."""
     guild = bot.get_guild(int(guild_id))
     if guild is None:
         return
@@ -553,19 +554,21 @@ async def roles_changed(bot: Any, guild_id: Any, key: str, value: Any, by: Any) 
 
 
 async def member_roles_changed(bot: Any, before: Any, after: Any) -> None:
-    """A member put on or took off a role of marathon_optout_role_ids, or their standing under
-    the member rule flipped."""
+    """A member's standing under marathon_optout_role_ids (less the except roles) or under the
+    member rule flipped."""
     guild = getattr(after, "guild", None)
     if guild is None or getattr(after, "bot", False) or not bot.db.is_connected:
         return
     wanted = ma.optout_roles(guild, bot.store)
-    was = wanted & {int(role.id) for role in getattr(before, "roles", ())}
-    now = wanted & {int(role.id) for role in getattr(after, "roles", ())}
-    if not wanted or bool(was) == bool(now):
+    excepted = ma.except_roles(guild, bot.store)
+    was = ma.left_by_optout(before, wanted, excepted)
+    now = ma.left_by_optout(after, wanted, excepted)
+    if not wanted or was == now:
         await member_rule_flipped(bot, guild, before, after)
         return
     if int(after.id) in await baf_overrides(bot.db):
-        if not now or not await clear_by_optout(bot, guild, after):
+        gained = (ma.worn(after) - ma.worn(before)) & wanted
+        if not now or not gained or not await clear_by_optout(bot, guild, after):
             return
     await role_rematch(bot, guild, via=VIA_DISCORD)
 
@@ -598,7 +601,7 @@ async def clear_by_optout(bot: Any, guild: Any, member: Any) -> bool:
     await bot.db.conn.commit()
     if not cur.rowcount:
         return False
-    role = ma.held_role(member, ma.optout_roles(guild, bot.store))
+    role = ma.optout_role_of(member, guild, bot.store)
     name = display_name(guild, int(member.id), str(member.id))
     await log_action(
         bot,
@@ -631,7 +634,7 @@ def baf_rule(
     as BaF anyway, with the one move that changes it; None when the rule is not about them."""
     if held:
         member = guild.get_member(int(held))
-        role = ma.held_role(member, ma.optout_roles(guild, bot.store)) if member else None
+        role = ma.optout_role_of(member, guild, bot.store)
         return {
             "state": RULE_ROLE,
             "user_id": str(int(held)),
@@ -704,6 +707,49 @@ async def member_rule_state(bot: Any, guild: Any) -> dict[str, Any]:
         "member_role_ids": [str(one) for one in members],
         "on": bool(members),
         "timed_role_ids": [str(one) for one in timed],
+        "holders": holders,
+    }
+
+
+async def optout_except_state(bot: Any, guild: Any) -> dict[str, Any]:
+    """Every opt-out role wearer and what the except roles do to them, read even while off."""
+    wanted = ma.optout_roles(guild, bot.store)
+    excepted = ma.except_roles(guild, bot.store)
+    overrides = await baf_overrides(bot.db)
+    holders = []
+    for member in ma.members_of(guild):
+        held = ma.worn(member)
+        if getattr(member, "bot", False) or not held & wanted:
+            continue
+        member_id = int(member.id)
+        top = ma.held_role(member, wanted)
+        floor = int(getattr(top, "position", 0) or 0)
+        above = [
+            role
+            for role in getattr(member, "roles", ()) or ()
+            if int(getattr(role, "position", 0) or 0) > floor
+        ]
+        above.sort(key=lambda role: -int(getattr(role, "position", 0) or 0))
+        holders.append(
+            {
+                "user_id": str(member_id),
+                "username": str(getattr(member, "name", "") or ""),
+                "member_name": display_name(guild, member_id, str(member_id)),
+                "optout_roles": [str(role.name) for role in member.roles if int(role.id) in wanted],
+                "except_roles": [
+                    str(role.name) for role in member.roles if int(role.id) in excepted
+                ],
+                "roles_above": [str(role.name) for role in above],
+                "override": member_id in overrides,
+                "left_out": ma.left_by_optout(member, wanted, excepted)
+                and member_id not in overrides,
+            }
+        )
+    holders.sort(key=lambda one: (one["member_name"].lower(), one["user_id"]))
+    return {
+        "except_role_ids": [str(one) for one in sorted(excepted)],
+        "optout_role_ids": [str(one) for one in sorted(wanted)],
+        "on": bool(excepted),
         "holders": holders,
     }
 
@@ -787,6 +833,7 @@ __all__ = [
     "member_roles_changed",
     "member_rule_flipped",
     "member_rule_state",
+    "optout_except_state",
     "timed_list_changed",
     "role_rematch",
     "roles_changed",

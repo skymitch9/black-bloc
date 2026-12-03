@@ -142,3 +142,5 @@ Read through the operator token (`/api/ref/roles`, every page of `/api/members` 
 - The schema 95 migration on a copy of the live file.
 
 > **2026-10-20 follow-up (one-optout, branch `one-optout`, not merged):** a staff override now needs a reason, and it is cleared (latest act wins, logged, log-channel notice) when the person takes a `marathon_optout_role_ids` role afterwards; overrides show as their own Counted in list on Members. See [`one-optout-design.md`](one-optout-design.md).
+
+> **2026-12-03 follow-up (optout-except):** with `marathon_optout_except_role_ids` set, an override is cleared only when the person puts an opt-out role on AND is then left out; putting it on under an except role, or losing the except role later, keeps the override. Known gap, same as the member rule's: a role DELETED from the server (opt-out, except or member) re-matches nobody until the next ordinary re-match, and that drop writes no `role_opted_out` row. Putting the same role in both keys turns that opt-out role off; the preview shows it, nothing refuses it.

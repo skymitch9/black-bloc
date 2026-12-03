@@ -107,6 +107,7 @@ from ...settings_store import (
     MARATHON_NEXT_NONE_TEMPLATE_KEY,
     MARATHON_NEXT_TEMPLATE_KEY,
     MARATHON_NOT_TRACKED_KEY,
+    MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY,
     MARATHON_OPTOUT_ROLE_IDS_KEY,
     MARATHON_PIN_BOARD_KEY,
     MARATHON_PING_MINUTES_KEY,
@@ -1767,6 +1768,7 @@ class Marathons(commands.Cog):
         if store is not None:
             store.on_change(MARATHON_OPTOUT_ROLE_IDS_KEY, partial(roles_changed, self.bot))
             store.on_change(MARATHON_MEMBER_ROLE_IDS_KEY, partial(roles_changed, self.bot))
+            store.on_change(MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY, partial(roles_changed, self.bot))
         if not self.bot.db.is_connected:
             return
         self.ticker.start()

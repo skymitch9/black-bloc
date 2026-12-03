@@ -323,6 +323,8 @@ TIMED_ROLE_ID = 44
 SPARE_ROLE_ID = 46
 TIMED_MEMBER_ID = 47
 ROLE_AUDIT_VERIFIED_ID = 48
+OPTOUT_ROLE_ID = 49
+OPTOUT_MEMBER_ID = 50
 
 
 def seed_members(guild, wf) -> None:
@@ -335,6 +337,8 @@ def seed_members(guild, wf) -> None:
     guild.roles.append(wf.Role(TIMED_ROLE_ID, "Runner", position=1))
     guild.roles.append(wf.Role(SPARE_ROLE_ID, "Host", position=1))
     wf.member(guild, TIMED_MEMBER_ID, name="runs").roles.append(guild.get_role(TIMED_ROLE_ID))
+    guild.roles.append(wf.Role(OPTOUT_ROLE_ID, "Crew", position=2))
+    wf.member(guild, OPTOUT_MEMBER_ID, name="crew").roles.append(guild.get_role(OPTOUT_ROLE_ID))
     guild.chunked = True
 
 
@@ -343,6 +347,7 @@ async def seed_world(client, web, guild, wf) -> dict:
     """One of everything the contract's routes read, so no route answers empty."""
     seed_members(guild, wf)
     db, guild_id = web.db, wf.GUILD_ID
+    await web.store.set(guild_id, "marathon_optout_role_ids", [OPTOUT_ROLE_ID], by=7)
     await sign_in_staff(client, db, wf)
 
     web.cogs["Contract"] = FakeCog()

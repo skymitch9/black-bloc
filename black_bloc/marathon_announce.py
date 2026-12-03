@@ -8,7 +8,11 @@ from typing import Any, NamedTuple
 
 from . import marathon as mt
 from . import marathon_hosts as mh
-from .settings_store import MARATHON_MEMBER_ROLE_IDS_KEY, MARATHON_OPTOUT_ROLE_IDS_KEY
+from .settings_store import (
+    MARATHON_MEMBER_ROLE_IDS_KEY,
+    MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY,
+    MARATHON_OPTOUT_ROLE_IDS_KEY,
+)
 
 SWITCH = mh.ANNOUNCE
 HOSTS = mh.HOST_ANNOUNCE
@@ -210,6 +214,43 @@ def optout_roles(guild: Any, store: Any) -> set[int]:
     return _ids(store.get(guild.id, MARATHON_OPTOUT_ROLE_IDS_KEY))
 
 
+def except_roles(guild: Any, store: Any) -> set[int]:
+    return _ids(store.get(guild.id, MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY))
+
+
+def excused(member: Any, except_role_ids: Any) -> bool:
+    return bool(worn(member) & {int(one) for one in except_role_ids or ()})
+
+
+def left_by_optout(member: Any, optout_role_ids: Any, except_role_ids: Any) -> bool:
+    """Wears an opt-out role and none of the roles that outrank it."""
+    if member is None or getattr(member, "bot", False):
+        return False
+    held = worn(member)
+    return bool(held & {int(one) for one in optout_role_ids or ()}) and not excused(
+        member, except_role_ids
+    )
+
+
+def optout_holders(guild: Any, store: Any) -> set[int]:
+    excepted = except_roles(guild, store)
+    held = role_holders(guild, optout_roles(guild, store))
+    if not held or not excepted:
+        return held
+    return {
+        int(member.id)
+        for member in members_of(guild)
+        if int(member.id) in held and not excused(member, excepted)
+    }
+
+
+def optout_role_of(member: Any, guild: Any, store: Any) -> Any:
+    """The opt-out role a member is named by; None when a higher role excuses them."""
+    if member is None or excused(member, except_roles(guild, store)):
+        return None
+    return held_role(member, optout_roles(guild, store))
+
+
 def role_holders(guild: Any, role_ids: Any) -> set[int]:
     wanted = {int(one) for one in role_ids or ()}
     if not wanted:
@@ -273,11 +314,11 @@ def member_rule_holders(guild: Any, member_role_ids: Any, timed_role_ids: Any) -
 
 
 def not_ours(guild: Any, store: Any, overrides: Any, timed: Any = ()) -> frozenset[int]:
-    """Who is not BaF in marathons: everyone wearing a role of marathon_optout_role_ids, and every
-    timed-role holder (`timed`) wearing none of marathon_member_role_ids, less the people staff
-    count as BaF anyway."""
+    """Who is not BaF in marathons: everyone wearing a role of marathon_optout_role_ids and none of
+    marathon_optout_except_role_ids, and every timed-role holder (`timed`) wearing none of
+    marathon_member_role_ids, less the people staff count as BaF anyway."""
     kept = {int(one) for one in overrides or ()}
-    out = role_holders(guild, optout_roles(guild, store))
+    out = optout_holders(guild, store)
     if timed:
         out |= member_rule_holders(guild, member_roles(guild, store), timed)
     return frozenset(out - kept)
@@ -782,6 +823,11 @@ __all__ = [
     "moves",
     "opted_out",
     "optout_roles",
+    "except_roles",
+    "excused",
+    "left_by_optout",
+    "optout_holders",
+    "optout_role_of",
     "all_silent",
     "not_ours",
     "left_by_member_rule",

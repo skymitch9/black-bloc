@@ -7893,6 +7893,7 @@ MARATHON_PEOPLE_BUTTON_LINK_NEAR_KEY = "marathon_people_button_link_near"
 MARATHON_OPTOUT_ROLE_IDS_KEY = "marathon_optout_role_ids"
 MARATHON_NOT_BAF_ROLE_WORD_KEY = "marathon_not_baf_role_word"
 MARATHON_MEMBER_ROLE_IDS_KEY = "marathon_member_role_ids"
+MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY = "marathon_optout_except_role_ids"
 MARATHON_NOT_BAF_MEMBER_WORD_KEY = "marathon_not_baf_member_word"
 MARATHON_BAF_OVERRIDE_WORD_KEY = "marathon_baf_override_word"
 MARATHON_POSTS_OPTED_OUT_WORD_KEY = "marathon_posts_opted_out_word"
@@ -7906,7 +7907,7 @@ MARATHON_BAF_OVERRIDE_NO_REASON_KEY = "marathon_baf_override_no_reason_word"
 MARATHON_BAF_OVERRIDE_NEEDS_REASON_KEY = "marathon_baf_override_needs_reason_said"
 MARATHON_OVERRIDE_CLEARED_BY_OPTOUT_KEY = "marathon_override_cleared_by_optout_said"
 MARATHON_ANNOUNCE_WHY_OPTOUT_KEY = "marathon_announce_why_optout"
-SITE_ONLY_KEYS = frozenset({MARATHON_OPTOUT_ROLE_IDS_KEY})
+SITE_ONLY_KEYS = frozenset({MARATHON_OPTOUT_ROLE_IDS_KEY, MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY})
 SITE_ONLY_SAID = (
     "**{key}** is changed on the Black Bloc website only, so nothing was changed. Open the "
     "Settings page on the site to change it."
@@ -8195,6 +8196,13 @@ MARATHON_SETTINGS: dict[str, tuple[str, Any, str]] = {
         "menu's timed list): a timed-role holder wearing none of these is never matched as ours "
         "unless staff count them as BaF anyway. Someone with no timed role is not affected. "
         "Blank turns the rule off. none by default",
+    ),
+    MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY: (
+        "roles",
+        [],
+        "roles that outrank marathon_optout_role_ids: a member wearing one of these is not left "
+        "out of BaF by an opt-out role (the member rule still applies). Blank turns the rule "
+        "off. Changed on the website only. none by default",
     ),
     MARATHON_HOST_HIGHLIGHTS_KEY: (
         "bool",
