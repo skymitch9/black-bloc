@@ -10887,6 +10887,7 @@ PINGS_MEMBER_ONLY_KEY = "pings_member_only"
 PINGS_MEMBER_ONLY_SAID_KEY = "pings_member_only_said"
 PINGS_MEMBER_ONLY_ONBOARDING_KEY = "pings_member_only_onboarding_said"
 PINGS_MEMBER_ONLY_UNSET_KEY = "pings_member_only_unset_said"
+PINGS_MEMBER_ONLY_MARATHON_KEY = "pings_member_only_marathon_said"
 PINGS_MEMBER_ONLY_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
     PINGS_MEMBER_ONLY_SAID_KEY: (
         "Ping roles are for members, so nothing was changed. You need the **{role}** role "
@@ -10909,6 +10910,13 @@ PINGS_MEMBER_ONLY_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
         "what staff see on /pings while pings_member_only is on and role_audit_member_role_ids "
         "is blank, so the switch refuses nobody",
     ),
+    PINGS_MEMBER_ONLY_MARATHON_KEY: (
+        "The Marathon role is for members, so nothing was changed. You need the **{role}** role "
+        "first; ask staff how to get it.",
+        ("role",),
+        "what a person without the member role is told when pings_member_only is on and they "
+        "press the Marathon role button to get the role. It takes {role}",
+    ),
 }
 PINGS_MEMBER_ONLY_DEFAULTS: dict[str, Any] = {
     PINGS_MEMBER_ONLY_KEY: False,
@@ -10918,9 +10926,10 @@ KEY_TYPES[PINGS_MEMBER_ONLY_KEY] = "bool"
 KEY_TYPES.update({key: "text" for key in PINGS_MEMBER_ONLY_WORDS})
 KEY_HELP[PINGS_MEMBER_ONLY_KEY] = (
     "whether only people with the role audit's member role (role_audit_member_role_ids) may give "
-    "themselves a ping role. off — the default — changes nothing; on keeps the Events, "
-    "raid-train and streamer roles off Discord's onboarding screen and refuses anybody the role "
-    "audit would list on /pings. Roles already worn stay, and staff can still give anybody a role"
+    "themselves a ping role or the Marathon role. off — the default — changes nothing; on keeps "
+    "the Events, raid-train and streamer roles off Discord's onboarding screen and refuses "
+    "anybody the role audit would list on /pings and on the Marathon role button. Roles already "
+    "worn stay, and staff can still give anybody a role"
 )
 KEY_HELP.update({key: said for key, (_, _, said) in PINGS_MEMBER_ONLY_WORDS.items()})
 TEXT_CHECKS.update(
