@@ -24,6 +24,7 @@ import {
   askForm,
   badge,
   bar,
+  boldParts,
   button,
   card,
   closeDrawer,
@@ -1384,7 +1385,7 @@ function onboardingLines(found) {
 }
 
 function onboardingCard(say, found) {
-  const lines = onboardingLines(found).map((text) => el('p', { class: 'field-help', text }));
+  const lines = onboardingLines(found).map((text) => el('p', { class: 'field-help' }, boldParts(text)));
   const last = el('p', {
     class: 'field-help mono',
     text: found && found.last_synced_at
