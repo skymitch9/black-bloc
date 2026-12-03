@@ -2340,7 +2340,7 @@ def test_the_banter_hint_and_the_notes_header_are_two_chat_text_keys_with_shippe
         with pytest.raises(settings_store.SettingError):
             settings_store.TEXT_CHECKS[key]("x" * 601)
     assert list(settings_store.KEY_TYPES).count(BANTER_STYLE_KEY) == 1
-    assert len(settings_store.KEY_TYPES) == 1698
+    assert len(settings_store.KEY_TYPES) == 1699
 
 
 async def test_marathon_feed_notice_when_is_a_marathon_enum_defaulting_to_published(store):
@@ -3157,6 +3157,14 @@ def test_the_member_rule_keys_are_a_blank_roles_list_and_a_word_with_a_role():
     assert "marathon_member_role_ids" not in settings_store.SITE_ONLY_KEYS
     default, takes, _help = settings_store.MARATHON_WORDS["marathon_not_baf_member_word"]
     assert default == "not BaF (no {role} role)" and takes == ("role",)
+
+
+def test_the_except_key_is_a_blank_roles_list_reachable_off_the_site_too():
+    key = settings_store.MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY
+    assert key == "marathon_optout_except_role_ids"
+    assert settings_store.KEY_TYPES[key] == "roles" and settings_store.KEY_HELP.get(key)
+    assert settings_store.MARATHON_SETTINGS[key][1] == []
+    assert key not in settings_store.SITE_ONLY_KEYS
 
 
 async def test_every_word_of_the_raid_train_resize_is_a_text_key_with_its_own_checks(store):

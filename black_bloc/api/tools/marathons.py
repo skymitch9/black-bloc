@@ -50,6 +50,7 @@ from ...cogs.content.marathon import (
 from ...cogs.content.marathon_announce import (
     baf_rule,
     member_rule_state,
+    optout_except_state,
     mention_state,
     person_state,
     set_baf_override,
@@ -713,6 +714,12 @@ def build_router(bot: Any) -> APIRouter:
         guild = require_guild(bot)
         require_db(bot)
         return await member_rule_state(bot, guild)
+
+    @router.get("/optout-except")
+    async def marathon_optout_except() -> dict[str, Any]:
+        guild = require_guild(bot)
+        require_db(bot)
+        return await optout_except_state(bot, guild)
 
     @router.post("")
     async def marathon_create(request: Request, payload: dict[str, Any]) -> dict[str, Any]:

@@ -1094,6 +1094,7 @@ async def test_a_finished_highlight_whose_runner_left_the_schedule_is_left_as_it
 STAFF_ROLE = 6100
 OPTOUT_KEY = "marathon_optout_role_ids"
 MEMBER_KEY = "marathon_member_role_ids"
+EXCEPT_KEY = "marathon_optout_except_role_ids"
 
 
 class Holder:
@@ -1256,7 +1257,7 @@ async def test_the_marathon_cog_hooks_the_role_setting_when_it_loads():
     )
     await cogmod.Marathons.cog_load(made)
 
-    assert hooked == [OPTOUT_KEY, MEMBER_KEY]
+    assert hooked == [OPTOUT_KEY, MEMBER_KEY, EXCEPT_KEY]
 
 
 async def test_the_role_rule_reads_in_the_sites_words(bot, cog):
@@ -1431,6 +1432,110 @@ async def test_a_timed_list_change_rematches_only_while_the_member_rule_is_on(bo
     assert not await sky_is_ours(bot, marathon)
     await bot.store.clear(GUILD, MEMBER_KEY)
     assert await sky_is_ours(bot, marathon)
+
+
+# --- the opt-out roles give way to a higher role (optout-except, 2026-12-03) -------------------
+
+AUNTIES_ROLE = 6400
+AUNTIES_R = (AUNTIES_ROLE, "Aunties / Uncles")
+
+
+async def except_ready(bot, cog, *roles):
+    from functools import partial
+
+    marathon, post = await member_rule_ready(bot, cog, *roles)
+    bot.store.on_change(EXCEPT_KEY, partial(announce.roles_changed, bot))
+    await bot.store.set(GUILD, OPTOUT_KEY, [STAFF_ROLE])
+    return marathon, post
+
+
+async def test_with_the_except_key_blank_a_staff_holder_with_the_higher_role_stays_out(bot, cog):
+    marathon, post = await except_ready(bot, cog, STAFF_R, AUNTIES_R)
+
+    assert not await sky_is_ours(bot, marathon) and "took down" in post.content
+    assert announce.baf_rule(bot, bot.guild, held=SKY)["said"] == "not BaF (Staff)"
+
+
+async def test_setting_the_except_key_counts_the_higher_role_in_and_clearing_it_leaves_them_out(
+    bot, cog
+):
+    marathon, post = await except_ready(bot, cog, STAFF_R, AUNTIES_R)
+
+    await bot.store.set(GUILD, EXCEPT_KEY, [AUNTIES_ROLE], by=FakeActor.id)
+
+    assert await sky_is_ours(bot, marathon) and "**Super Metroid**" in post.content
+    assert (await details_of(bot.db, "web.marathon.role_opted_in"))["members"] == [SKY]
+    assert announce.baf_rule(bot, bot.guild, user_id=SKY, overrides=()) is None
+    await bot.store.clear(GUILD, EXCEPT_KEY)
+    assert not await sky_is_ours(bot, marathon) and "took down" in post.content
+
+
+async def test_a_staff_holder_without_the_higher_role_is_still_left_out(bot, cog):
+    marathon, _post = await except_ready(bot, cog, STAFF_R)
+
+    await bot.store.set(GUILD, EXCEPT_KEY, [AUNTIES_ROLE])
+
+    assert not await sky_is_ours(bot, marathon)
+
+
+async def test_the_member_rule_still_leaves_out_an_excused_holder_in_its_own_words(bot, cog):
+    marathon, _post = await except_ready(bot, cog, STAFF_R, AUNTIES_R, RUNNER_R)
+    await bot.store.set(GUILD, EXCEPT_KEY, [AUNTIES_ROLE])
+    assert await sky_is_ours(bot, marathon)
+
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
+
+    assert not await sky_is_ours(bot, marathon)
+    assert announce.baf_rule(bot, bot.guild, held=SKY)["said"] == "not BaF (no Member role)"
+
+
+async def test_putting_on_or_taking_off_the_higher_role_rematches_at_once(bot, cog):
+    marathon, _post = await except_ready(bot, cog, STAFF_R)
+    await bot.store.set(GUILD, EXCEPT_KEY, [AUNTIES_ROLE])
+    staff, higher = sky_wearing(STAFF_R), sky_wearing(STAFF_R, AUNTIES_R)
+    assert not await sky_is_ours(bot, marathon)
+
+    wear(bot, higher)
+    await cog.on_member_update(staff, higher)
+    assert await sky_is_ours(bot, marathon)
+    assert (await details_of(bot.db, "marathon.role_opted_in"))["via"] == "discord"
+
+    wear(bot, staff)
+    await cog.on_member_update(higher, staff)
+    assert not await sky_is_ours(bot, marathon)
+    assert (await details_of(bot.db, "marathon.role_opted_out"))["via"] == "discord"
+
+
+async def test_putting_on_the_opt_out_role_under_the_higher_role_changes_nothing(bot, cog):
+    marathon, _post = await except_ready(bot, cog, AUNTIES_R)
+    await bot.store.set(GUILD, EXCEPT_KEY, [AUNTIES_ROLE])
+    await announce.set_baf_override(bot, bot.guild, FakeActor(), SKY, True, reason="r")
+    before, after = sky_wearing(AUNTIES_R), sky_wearing(AUNTIES_R, STAFF_R)
+
+    wear(bot, after)
+    await cog.on_member_update(before, after)
+
+    assert await sky_is_ours(bot, marathon) and SKY in await announce.baf_overrides(bot.db)
+    assert "marathon.override_cleared_by_optout" not in await kinds(bot.db)
+
+
+async def test_losing_the_higher_role_keeps_a_staff_override_and_gaining_staff_clears_it(bot, cog):
+    marathon, _post = await except_ready(bot, cog, STAFF_R, AUNTIES_R)
+    await bot.store.set(GUILD, EXCEPT_KEY, [AUNTIES_ROLE])
+    await announce.set_baf_override(bot, bot.guild, FakeActor(), SKY, True, reason="r")
+    higher, staff, bare = sky_wearing(STAFF_R, AUNTIES_R), sky_wearing(STAFF_R), sky_wearing()
+
+    wear(bot, staff)
+    await cog.on_member_update(higher, staff)
+    assert await sky_is_ours(bot, marathon) and SKY in await announce.baf_overrides(bot.db)
+
+    wear(bot, bare)
+    await cog.on_member_update(staff, bare)
+    wear(bot, staff)
+    await cog.on_member_update(bare, staff)
+    assert SKY not in await announce.baf_overrides(bot.db)
+    assert not await sky_is_ours(bot, marathon)
+    assert "marathon.override_cleared_by_optout" in await kinds(bot.db)
 
 
 # --- one opt-out (one-optout, 2026-10-20) -----------------------------------------------------
