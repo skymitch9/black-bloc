@@ -590,7 +590,7 @@ def test_the_member_roles_keep_their_order_and_drop_junk():
     assert ma.member_roles(guild, Keys([], [])) == []
 
 
-# --- the opt-out roles give way to a higher role (optout-except, 2026-12-03) -----------------------
+# --- the opt-out roles give way to a higher role (optout-except, 2026-12-03) ---------------------
 
 STAFF = 53
 AUNTIES = 54

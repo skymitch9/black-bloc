@@ -50,8 +50,8 @@ from ...cogs.content.marathon import (
 from ...cogs.content.marathon_announce import (
     baf_rule,
     member_rule_state,
-    optout_except_state,
     mention_state,
+    optout_except_state,
     person_state,
     set_baf_override,
     set_mention,
