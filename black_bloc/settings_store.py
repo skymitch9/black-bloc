@@ -10888,6 +10888,7 @@ PINGS_MEMBER_ONLY_SAID_KEY = "pings_member_only_said"
 PINGS_MEMBER_ONLY_ONBOARDING_KEY = "pings_member_only_onboarding_said"
 PINGS_MEMBER_ONLY_UNSET_KEY = "pings_member_only_unset_said"
 PINGS_MEMBER_ONLY_UNMANAGED_KEY = "pings_member_only_unmanaged_said"
+PINGS_MEMBER_ONLY_REPURPOSED_KEY = "pings_member_only_repurposed_said"
 PINGS_MEMBER_ONLY_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
     PINGS_MEMBER_ONLY_SAID_KEY: (
         "Ping roles are for members, so nothing was changed. You need the **{role}** role "
@@ -10920,6 +10921,16 @@ PINGS_MEMBER_ONLY_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
         "what staff see on /pings and the Go-live page's onboarding card while "
         "pings_member_only is on and pings_onboarding_managed is off, so Black Bloc leaves "
         "Discord's onboarding screen exactly as it is",
+    ),
+    PINGS_MEMBER_ONLY_REPURPOSED_KEY: (
+        "Members only is on, but staff have put options of their own on {prompts}, so Black "
+        "Bloc left it on Discord's onboarding screen and the ping roles on it are still there "
+        "for anybody to pick. Take them off it in **Server Settings ▸ Onboarding**.",
+        ("prompts",),
+        "what staff see on /pings, its Sync now and the Go-live page's onboarding card while "
+        "pings_member_only is on and a prompt Black Bloc wrote now carries staff's own options "
+        "beside ping roles, so Black Bloc leaves it on Discord's onboarding screen. It takes "
+        "{prompts}",
     ),
 }
 PINGS_MEMBER_ONLY_DEFAULTS: dict[str, Any] = {

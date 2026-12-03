@@ -129,3 +129,22 @@ async def test_the_switch_off_says_nothing_whatever_onboarding_is(bot):
 
     assert members.staff_lines(bot, GUILD) == []
     assert members.unmanaged(bot, GUILD) is False
+
+
+async def test_a_prompt_members_only_had_to_leave_is_named_to_staff_until_it_goes(bot):
+    await bot.store.set(GUILD, PINGS_MEMBER_ONLY_KEY, True)
+    members.note_left(bot, GUILD, ["What_should ping you?"])
+
+    said = members.staff_lines(bot, GUILD)
+    assert len(said) == 1 and r"**What\_should ping you?**" in said[0]
+    assert "Server Settings ▸ Onboarding" in said[0]
+
+    await bot.store.set(GUILD, "pings_onboarding_managed", False)
+    assert not any("staff have put options" in one for one in members.staff_lines(bot, GUILD))
+    await bot.store.set(GUILD, "pings_onboarding_managed", True)
+
+    members.note_left(bot, GUILD, ())
+    assert members.staff_lines(bot, GUILD) == []
+    members.note_left(bot, GUILD, ["Pings?"])
+    await bot.store.set(GUILD, PINGS_MEMBER_ONLY_KEY, False)
+    assert members.staff_lines(bot, GUILD) == []

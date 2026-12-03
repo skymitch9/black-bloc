@@ -147,8 +147,28 @@ def our_titles(bot: Any, guild_id: int) -> tuple[str, str]:
     return (prompt_title(bot, guild_id), STREAMER_PROMPT_TITLE)
 
 
-def ours(prompt: Any, titles: Any) -> bool:
-    return str(getattr(prompt, "title", "")) in titles
+def ours(prompt: Any, titles: Any, stale: Any = (), owned: Any = ()) -> bool:
+    title = str(getattr(prompt, "title", ""))
+    return title in titles or (title in stale and hands_out_only(prompt, owned))
+
+
+def role_ids(option: Any) -> set[int]:
+    return {int(one) for one in getattr(option, "role_ids", ()) or ()}
+
+
+def hands_out_only(prompt: Any, owned: Any) -> bool:
+    """Every option gives ping roles and nothing else, so nobody re-purposed the prompt."""
+    options = list(getattr(prompt, "options", ()) or ())
+    return bool(options) and all(
+        role_ids(option)
+        and role_ids(option) <= set(owned)
+        and not getattr(option, "channel_ids", None)
+        for option in options
+    )
+
+
+def offers_any(prompt: Any, owned: Any) -> bool:
+    return any(role_ids(option) & set(owned) for option in getattr(prompt, "options", ()) or ())
 
 
 async def written(bot: Any, guild_id: int) -> tuple[str, ...] | None:
@@ -299,14 +319,17 @@ async def _reconcile(bot: Any, guild: Any, *, by: int | None, via: str, asked: b
     if members.switched_on(bot, guild.id):
         return await keep_off(bot, guild, by=by, via=via, asked=asked)
     wanted, more = await wanted_prompts(bot, guild)
-    titles = frozenset((*our_titles(bot, guild.id), *(await written(bot, guild.id) or ())))
+    members.note_left(bot, guild.id, ())
+    titles = frozenset(our_titles(bot, guild.id))
+    stale = frozenset(await written(bot, guild.id) or ()) - titles
+    owned = await pings.owned_role_ids(bot, guild.id)
     try:
         current = await guild.onboarding()
     except Exception as exc:
         return await _refused(bot, guild, exc, by=by, via=via, asked=asked)
     live = list(getattr(current, "prompts", ()) or [])
-    foreign = [prompt for prompt in live if not ours(prompt, titles)]
-    theirs = [as_shape(prompt) for prompt in live if ours(prompt, titles)]
+    foreign = [prompt for prompt in live if not ours(prompt, titles, stale, owned)]
+    theirs = [as_shape(prompt) for prompt in live if ours(prompt, titles, stale, owned)]
     if not wanted:
         return Result(False, NOTHING_REASON, NOTHING_TO_SAY, foreign=len(foreign))
     if theirs == [normalised(one) for one in wanted]:
@@ -351,15 +374,22 @@ async def _reconcile(bot: Any, guild: Any, *, by: int | None, via: str, asked: b
 
 async def keep_off(bot: Any, guild: Any, *, by: int | None, via: str, asked: bool) -> Result:
     """Members only: Black Bloc's own prompts come off the screen; nobody else's are touched."""
-    said = members.onboarding_line(bot, guild.id)
-    titles = frozenset(await written(bot, guild.id) or ())
+    stale = frozenset(await written(bot, guild.id) or ())
+    owned = await pings.owned_role_ids(bot, guild.id)
     try:
         current = await guild.onboarding()
     except Exception as exc:
         return await _refused(bot, guild, exc, by=by, via=via, asked=asked)
     live = list(getattr(current, "prompts", ()) or [])
-    foreign = [prompt for prompt in live if not ours(prompt, titles)]
-    taken = [str(getattr(prompt, "title", "")) for prompt in live if ours(prompt, titles)]
+    foreign = [prompt for prompt in live if not ours(prompt, (), stale, owned)]
+    taken = [str(getattr(prompt, "title", "")) for prompt in live if ours(prompt, (), stale, owned)]
+    left = [
+        str(getattr(prompt, "title", ""))
+        for prompt in foreign
+        if str(getattr(prompt, "title", "")) in stale and offers_any(prompt, owned)
+    ]
+    members.note_left(bot, guild.id, left)
+    said = " ".join([members.onboarding_line(bot, guild.id), *members.left_lines(bot, guild.id)])
     if not taken:
         return Result(True, MEMBER_ONLY_REASON, said, foreign=len(foreign))
     try:
@@ -374,7 +404,7 @@ async def keep_off(bot: Any, guild: Any, *, by: int | None, via: str, asked: boo
         kind_via(SYNCED, via),
         actor=by,
         details={
-            "prompts": [],
+            "prompts": left,
             "options": [],
             "foreign_kept": len(foreign),
             "more_on_pings": 0,

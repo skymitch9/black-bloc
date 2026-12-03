@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from black_bloc import pings
+from black_bloc import pings_members as members
 from black_bloc import pings_onboarding as onboarding
 from black_bloc.cogs.community.role_menus import get_menu, set_message
 from black_bloc.config import load_settings
@@ -673,3 +674,95 @@ async def test_with_the_switch_off_and_no_rename_ownership_is_exactly_as_before(
 
     assert result.wrote and result.foreign == 0
     assert titles_on(bot.guild) == [PINGS_ONBOARDING_TITLE]
+
+
+# --- a prompt staff re-purposed is theirs, whatever title it carries -----------------------------
+
+
+def a_staff_option(title, role_id):
+    return SimpleNamespace(
+        id=2, title=title, role_ids={role_id}, channel_ids=set(), description=None
+    )
+
+
+async def a_logged_sync(bot, prompts):
+    await bot.db.conn.execute(
+        "INSERT INTO action_log(guild_id, at, kind, details) VALUES (?, ?, ?, ?)",
+        (
+            GUILD,
+            "2026-12-03T00:00:00+00:00",
+            "pings.onboarding_synced",
+            json.dumps({"prompts": prompts}),
+        ),
+    )
+    await bot.db.conn.commit()
+
+
+async def test_a_prompt_staff_re_purposed_while_unmanaged_survives_a_rename_and_managing_again(bot):
+    await pings.setup_events_role(bot, bot.guild, by=STAFF)
+    await onboarding.reconcile(bot, bot.guild, by=STAFF)
+    await bot.store.set(GUILD, pings.ONBOARDING_MANAGED_KEY, False)
+    staffs = a_foreign_prompt(PINGS_ONBOARDING_TITLE)
+    staffs.options = [a_staff_option("Red", 111), a_staff_option("Blue", 222)]
+    bot.guild.prompts = [staffs]
+    await bot.store.set(GUILD, pings.ONBOARDING_TITLE_KEY, "Pings?")
+    await bot.store.set(GUILD, pings.ONBOARDING_MANAGED_KEY, True)
+
+    result = await onboarding.reconcile(bot, bot.guild, by=STAFF)
+
+    assert result.wrote and result.foreign == 1
+    assert bot.guild.prompts[0] is staffs and titles_on(bot.guild) == [
+        PINGS_ONBOARDING_TITLE,
+        "Pings?",
+    ]
+
+
+async def test_an_old_titled_prompt_with_a_role_that_is_not_a_ping_role_is_never_written_over(bot):
+    await pings.setup_events_role(bot, bot.guild, by=STAFF)
+    await onboarding.reconcile(bot, bot.guild, by=STAFF)
+    await a_logged_sync(bot, ["Old title"])
+    bot.guild.prompts = [a_foreign_prompt("Old title"), *bot.guild.prompts]
+    writes = len(bot.guild.writes)
+
+    result = await onboarding.reconcile(bot, bot.guild)
+
+    assert result.reason == onboarding.UNCHANGED_REASON and result.foreign == 1
+    assert len(bot.guild.writes) == writes
+    assert titles_on(bot.guild) == ["Old title", PINGS_ONBOARDING_TITLE]
+
+
+async def test_members_only_leaves_a_prompt_staff_re_purposed_and_tells_staff(bot, streamer):
+    await a_synced_screen(bot, streamer)
+    events = bot.guild.prompts[1]
+    events.options = [*events.options, a_staff_option("Pronouns", 4343)]
+    await bot.store.set(GUILD, "pings_member_only", True)
+
+    result = await onboarding.reconcile(bot, bot.guild, by=STAFF, asked=True)
+
+    assert result.wrote
+    assert titles_on(bot.guild) == ["Where are you from?", PINGS_ONBOARDING_TITLE]
+    assert "staff have put options of their own" in result.message
+    assert f"**{PINGS_ONBOARDING_TITLE}**" in result.message
+    found = await details(bot.db, "pings.onboarding_synced")
+    assert found["prompts"] == [PINGS_ONBOARDING_TITLE]
+    assert found["removed"] == [onboarding.STREAMER_PROMPT_TITLE]
+    assert any("staff have put options" in one for one in members.left_lines(bot, GUILD))
+
+    again = await onboarding.reconcile(bot, bot.guild)
+    assert again.wrote is False and "staff have put options" in again.message
+
+    events.options = [events.options[-1]]
+    await onboarding.reconcile(bot, bot.guild)
+    assert members.left_lines(bot, GUILD) == []
+    assert titles_on(bot.guild) == ["Where are you from?", PINGS_ONBOARDING_TITLE]
+
+
+async def test_members_only_still_takes_off_a_prompt_of_nothing_but_ping_roles(bot, streamer):
+    await a_synced_screen(bot, streamer)
+    await bot.store.set(GUILD, "pings_member_only", True)
+
+    result = await onboarding.reconcile(bot, bot.guild, by=STAFF)
+
+    assert result.wrote and titles_on(bot.guild) == ["Where are you from?"]
+    assert members.left_lines(bot, GUILD) == []
+    assert "staff have put options" not in result.message

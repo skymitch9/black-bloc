@@ -1134,6 +1134,7 @@ async def test_members_only_ping_picking_ships_off_with_its_words_editable(store
         "pings_member_only_onboarding_said",
         "pings_member_only_unset_said",
         "pings_member_only_unmanaged_said",
+        "pings_member_only_repurposed_said",
     ):
         assert KEY_TYPES[key] == "text" and KEY_HELP[key]
         assert store.get(7, key) == settings_store.PINGS_MEMBER_ONLY_DEFAULTS[key]
@@ -2186,7 +2187,7 @@ def test_the_golive_page_still_draws_ninety_two_keys():
     """The number the placement fixture in site/mock/golive-join.test.mjs is written against.
     A key added to one of these namespaces has to be added there too, or it lands in the
     Everything else catch-all with nobody noticing."""
-    assert len(golive_page_keys()) == 97
+    assert len(golive_page_keys()) == 98
 
 
 def test_every_golive_page_key_says_in_words_what_it_does():
@@ -2360,7 +2361,7 @@ def test_the_banter_hint_and_the_notes_header_are_two_chat_text_keys_with_shippe
         with pytest.raises(settings_store.SettingError):
             settings_store.TEXT_CHECKS[key]("x" * 601)
     assert list(settings_store.KEY_TYPES).count(BANTER_STYLE_KEY) == 1
-    assert len(settings_store.KEY_TYPES) == 1704
+    assert len(settings_store.KEY_TYPES) == 1705
 
 
 async def test_marathon_feed_notice_when_is_a_marathon_enum_defaulting_to_published(store):
