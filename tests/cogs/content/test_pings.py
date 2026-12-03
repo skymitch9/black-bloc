@@ -1590,3 +1590,133 @@ async def test_other_settings_on_the_card_never_ask(bot, lead, fan):
     await run_settings(saved, {"pings_fan_role_creation": "staff"})
 
     assert bot.store.get(GUILD, "pings_fan_role_creation") == "staff"
+
+
+# --- member-only picking (pings_member_only) -----------------------------------------------------
+
+MEMBER_ROLE = 610
+
+
+async def members_only(bot, *, role=True):
+    bot.guild.add_role(FakeRole(MEMBER_ROLE, "Member"))
+    await bot.store.set(GUILD, "role_audit_member_role_ids", [MEMBER_ROLE] if role else [])
+    await bot.store.set(GUILD, "pings_member_only", True)
+
+
+async def test_a_guest_sees_no_way_to_add_a_ping_and_is_told_why(bot, streamer, fan):
+    staff_is(bot, False)
+    await a_fan_role(bot, streamer)
+    await helpers.setup_events_role(bot, bot.guild, by=STAFF)
+    await members_only(bot)
+
+    embed, view = await build_panel(bot, bot.guild, fan)
+
+    assert FOLLOW_PLACEHOLDER not in placeholders(view)
+    assert "Turn event pings on" not in labels(view)
+    assert "Ping roles are for members" in embed.description and "**Member**" in embed.description
+    assert "the button below" not in embed.description
+
+
+async def test_a_member_sees_the_same_panel_as_with_the_switch_off(bot, streamer, fan):
+    staff_is(bot, False)
+    await a_fan_role(bot, streamer)
+    await helpers.setup_events_role(bot, bot.guild, by=STAFF)
+    off_embed, off_view = await build_panel(bot, bot.guild, fan)
+    await members_only(bot)
+    fan.roles = [bot.guild.get_role(MEMBER_ROLE)]
+
+    embed, view = await build_panel(bot, bot.guild, fan)
+
+    assert labels(view) == labels(off_view)
+    assert placeholders(view) == placeholders(off_view)
+    assert embed.description == off_embed.description
+
+
+async def test_a_panel_opened_before_the_switch_refuses_a_guest_in_words(bot, streamer, fan, db):
+    staff_is(bot, False)
+    await a_streamer(bot, streamer)
+    await helpers.setup_events_role(bot, bot.guild, by=STAFF)
+    _embed, view = await build_panel(bot, bot.guild, fan)
+    await members_only(bot)
+
+    pick = picker(view, FollowPick)
+    pick._values = [str(STREAMER)]
+    followed = FakeInteraction(bot, fan)
+    await pick.callback(followed)
+    events = FakeInteraction(bot, fan)
+    await button(view, "Turn event pings on").callback(events)
+
+    assert "Ping roles are for members" in followed.said
+    assert "Ping roles are for members" in events.said
+    assert fan.roles == [] and bot.guild.made == ["Events"]
+    assert "pings.follow" not in await kinds(db) and "pings.events_on" not in await kinds(db)
+
+
+async def test_staff_are_told_plainly_when_the_switch_has_no_member_role_to_read(bot, lead, fan):
+    staff_is(bot)
+    await members_only(bot, role=False)
+
+    embed, _view = await build_panel(bot, bot.guild, lead)
+    settings, _settings_view = build_settings(bot, bot.guild)
+    staff_is(bot, False)
+    guest, guest_view = await build_panel(bot, bot.guild, fan)
+
+    assert "nobody is refused" in embed.description
+    assert "**members only** — on" in settings.description
+    assert "nobody is refused" in settings.description
+    assert "Ping roles are for members" not in guest.description
+
+
+async def test_the_switch_off_adds_no_line_anywhere(bot, lead):
+    staff_is(bot)
+
+    embed, _view = await build_panel(bot, bot.guild, lead)
+    settings, _settings_view = build_settings(bot, bot.guild)
+
+    assert "members only" not in embed.description.lower()
+    assert "members only" not in settings.description.lower()
+
+
+async def test_the_onboarding_card_says_the_ping_roles_are_kept_off(bot, lead):
+    staff_is(bot)
+    bot.guild.features = ["COMMUNITY"]
+    await members_only(bot)
+    _embed, view = await build_panel(bot, bot.guild, lead)
+
+    opened = FakeInteraction(bot, lead)
+    await button(view, "Onboarding…").callback(opened)
+
+    assert "off Discord's onboarding screen" in opened.embed.description
+    assert "Sync now" in labels(opened.view)
+
+
+async def test_switching_members_only_either_way_resyncs_onboarding_once(cog, bot, monkeypatch):
+    from black_bloc.cogs.content import pings as cog_module
+
+    calls = []
+
+    async def reconcile(bot_, guild, *, by=None, **_rest):
+        calls.append((guild.id, by))
+
+    monkeypatch.setattr(cog_module.onboarding, "reconcile", reconcile)
+    monkeypatch.setattr(cog.sweep, "start", lambda *args, **kwargs: None)
+    await cog.cog_load()
+    cog_module.install_member_only_hook(bot)
+
+    await bot.store.set(GUILD, "pings_member_only", True, by=STAFF)
+    await bot.store.clear(GUILD, "pings_member_only", by=STAFF)
+    await bot.store.set(GUILD, "pings_mode", "on", by=STAFF)
+
+    assert calls == [(GUILD, STAFF), (GUILD, STAFF)]
+
+
+async def test_a_capped_select_never_sends_a_member_to_a_screen_members_only_emptied(bot, fan):
+    for spot in range(30):
+        await a_streamer(bot, FakeMember(bot.guild, 5000 + spot, f"streamer{spot:02d}"))
+    await members_only(bot)
+    fan.roles = [bot.guild.get_role(MEMBER_ROLE)]
+    staff_is(bot, False)
+
+    _embed, view = await build_panel(bot, bot.guild, fan)
+
+    assert picker(view, FollowPick).placeholder == "25 of 30"

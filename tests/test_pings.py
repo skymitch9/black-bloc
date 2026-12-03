@@ -1623,3 +1623,101 @@ async def test_pings_never_adopts_a_role_on_the_timed_list_by_any_door(bot, stre
     assert await pings.get_fan_role(bot.db, GUILD, STREAMER) is None
     assert not bot.store.get(GUILD, "golive_ping_role_id")
     assert not bot.store.get(GUILD, "raidtrain_ping_role_id")
+
+
+# --- member-only picking (pings_member_only) -----------------------------------------------------
+
+MEMBER_ROLE = 610
+
+
+async def members_only(bot):
+    bot.guild.add_role(FakeRole(MEMBER_ROLE, "Member"))
+    await bot.store.set(GUILD, "role_audit_member_role_ids", [MEMBER_ROLE])
+    await bot.store.set(GUILD, "pings_member_only", True)
+
+
+async def test_a_guest_cannot_follow_and_nothing_is_made_or_logged(bot, streamer, fan):
+    await pings.saw_streaming(bot, bot.guild, streamer, "twitch", None)
+    await members_only(bot)
+    before = await kinds(bot.db)
+
+    said = await pings.follow_from_list(bot, bot.guild, fan, STREAMER)
+
+    assert "Ping roles are for members" in said and "**Member**" in said
+    assert await pings.get_fan_role(bot.db, GUILD, STREAMER) is None
+    assert bot.guild.made == [] and fan.roles == []
+    assert await kinds(bot.db) == before
+
+
+async def test_a_guest_cannot_follow_a_channel_either(bot, fan):
+    await members_only(bot)
+
+    said = await pings.follow_spotlight(bot, bot.guild, fan, {"id": 3, "twitch_login": "gdq"})
+
+    assert "Ping roles are for members" in said and bot.guild.made == []
+
+
+async def test_a_guest_cannot_turn_a_feed_on_but_can_turn_one_off(bot, fan):
+    await pings.setup_events_role(bot, bot.guild, by=STAFF)
+    events = bot.guild.get_role(bot.store.get(GUILD, "golive_ping_role_id"))
+    await members_only(bot)
+
+    refused = await pings.set_event_pings(bot, bot.guild, fan, add=True)
+    assert "Ping roles are for members" in refused and fan.roles == []
+
+    fan.roles = [events]
+    off = await pings.set_event_pings(bot, bot.guild, fan, add=False)
+    assert fan.roles == [] and "no longer get" in off
+
+
+async def test_a_guest_keeps_a_followed_role_and_can_still_stop_following(bot, streamer, fan):
+    await pings.saw_streaming(bot, bot.guild, streamer, "twitch", None)
+    await pings.follow_from_list(bot, bot.guild, fan, STREAMER)
+    row = await pings.get_fan_role(bot.db, GUILD, STREAMER)
+    await members_only(bot)
+
+    assert [one.id for one in fan.roles] == [int(row["role_id"])]
+    refused = await pings.follow_streamer(bot, bot.guild, fan, row, add=True)
+    assert "Ping roles are for members" in refused
+
+    await pings.follow_streamer(bot, bot.guild, fan, row, add=False)
+    assert fan.roles == []
+
+
+async def test_a_member_is_let_through_with_the_switch_on(bot, streamer, fan):
+    await pings.saw_streaming(bot, bot.guild, streamer, "twitch", None)
+    await members_only(bot)
+    fan.roles = [bot.guild.get_role(MEMBER_ROLE)]
+
+    said = await pings.follow_from_list(bot, bot.guild, fan, STREAMER)
+
+    assert "SuperNamu pings" in said
+    assert len(fan.roles) == 2
+
+
+async def test_staff_giving_a_guest_a_role_by_hand_is_never_refused(bot, streamer, fan):
+    await members_only(bot)
+
+    made = await pings.ensure_fan_role(bot, bot.guild, fan, by=STAFF, staff=True)
+
+    assert made.ok
+    assert await pings.wear(bot, bot.guild, fan, bot.guild.get_role(made.role_id), add=True) is None
+
+
+def test_a_guest_is_offered_no_way_to_turn_a_feed_on_and_keeps_the_way_off():
+    off = a_state(guest=True)
+    on = a_state(guest=True, events=((pings.BOTH_FEEDS, pings.WORN),))
+
+    assert moves(off) == ["Refresh"]
+    assert moves(on) == [pings.EVENTS_OFF_LABEL, "Refresh"]
+
+
+def test_a_guest_is_not_told_about_buttons_it_does_not_have(bot, fan):
+    feeds = ((pings.BOTH_FEEDS, 71),)
+    bot.guild.add_role(FakeRole(71, "Events"))
+
+    guest = pings.notification_lines(bot.guild, fan, [], feeds, guest=True)
+    member = pings.notification_lines(bot.guild, fan, [], feeds)
+
+    assert not any("button" in line or "Follow a streamer" in line for line in guest)
+    assert any("the button below turns them on" in line for line in member)

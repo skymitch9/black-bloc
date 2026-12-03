@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
 
 from . import optouts
+from . import pings_members as members
 from . import timed_roles as timed
 from .actionlog import log_action
 from .button_block import ButtonLook, Words
@@ -833,6 +834,8 @@ LIST_EVENTS_GONE = (
     "• {what} — the role staff picked (**{role_id}**) is not in this server any more"
 )
 LIST_NONE = "• You follow no streamers. **Follow a streamer…** picks one."
+LIST_NONE_GUEST = "• You follow no streamers."
+LIST_EVENTS_OFF_GUEST = "• {what} — **off**"
 LIST_ONE = "• **{name}** — <@&{role_id}>"
 LIST_YOURS_ON = (
     "• You are **on** the streamer list, so people can follow you from here. **Take me off the "
@@ -844,6 +847,7 @@ LIST_YOURS_OFF = (
 )
 STREAMERS_CAPPED = "{shown} of {total} — the rest are on the dashboard's Go-live tab"
 STREAMERS_CAPPED_MEMBER = "{shown} of {total} — the rest are on Discord's onboarding screen"
+STREAMERS_CAPPED_PLAIN = "{shown} of {total}"
 FANS_OFF_NONE = "You have no ping role, so there was nothing to take away."
 STREAMER_LIST_EMPTY = (
     "Black Bloc has not seen anybody streaming here yet, so the streamer list is empty. Nobody "
@@ -947,6 +951,7 @@ class PanelState(NamedTuple):
     followed: int
     unfollowed: int
     listed: str = LISTED_NEVER
+    guest: bool = False
 
 
 MEMBER_ROW = 2
@@ -1148,6 +1153,7 @@ def panel_state(
     streamers: Any = None,
     mine: Any = None,
     channels: Any = None,
+    guest: bool = False,
 ) -> PanelState:
     found = list(rows or ())
     resolved = [row for row in found if role_of(guild, row["role_id"]) is not None]
@@ -1166,6 +1172,7 @@ def panel_state(
         followed=len(worn),
         unfollowed=len(offered) if streamers is not None else len(resolved) - len(worn),
         listed=listed_state(mine),
+        guest=guest,
     )
 
 
@@ -1216,7 +1223,7 @@ def panel_buttons(state: PanelState, *, staff: bool = False) -> tuple[PanelMove,
     for feed, wear in state.events:
         if wear == WORN:
             mine.append(events_move(feed, True))
-        elif wear == NOT_WORN and state.mode_on:
+        elif wear == NOT_WORN and state.mode_on and not state.guest:
             mine.append(events_move(feed, False))
     if state.mode_on and not state.own_role and state.creation != STAFF and state.streams:
         mine.append(OWN_ADD_MOVE)
@@ -1261,7 +1268,12 @@ def onboarding_buttons(*, managed: bool, community: bool) -> tuple[PanelMove, ..
 
 
 def notification_lines(
-    guild: Any, member: Any, rows: Any, feeds: tuple[tuple[str, int | None], ...]
+    guild: Any,
+    member: Any,
+    rows: Any,
+    feeds: tuple[tuple[str, int | None], ...],
+    *,
+    guest: bool = False,
 ) -> list[str]:
     lines: list[str] = []
     for feed, role_id in feeds:
@@ -1274,10 +1286,10 @@ def notification_lines(
         elif state == WORN:
             lines.append(LIST_EVENTS_ON.format(what=what, role_id=role_id))
         else:
-            lines.append(LIST_EVENTS_OFF.format(what=what))
+            lines.append((LIST_EVENTS_OFF_GUEST if guest else LIST_EVENTS_OFF).format(what=what))
     mine = following(guild, member, rows)
     if not mine:
-        lines.append(LIST_NONE)
+        lines.append(LIST_NONE_GUEST if guest else LIST_NONE)
     lines += [
         LIST_ONE.format(name=option_label(guild, row), role_id=row["role_id"]) for row in mine
     ]
@@ -1351,6 +1363,9 @@ async def follow_streamer(
     bot: Any, guild: Any, member: Any, row: Any, *, add: bool, via: str = VIA_DISCORD
 ) -> str:
     """One streamer's ping role on or off for one member — one write, one log row."""
+    refused = await members.refusal(bot, guild, member) if add else None
+    if refused:
+        return refused
     name = option_label(guild, row)
     role = role_of(guild, row["role_id"])
     if role is None:
@@ -1386,6 +1401,9 @@ async def follow_from_list(
     not. Everything else about following is `follow_streamer`, unchanged."""
     if not is_on(bot, guild.id):
         return OFF
+    refused = await members.refusal(bot, guild, member)
+    if refused:
+        return refused
     listing = await get_streamer(bot.db, guild.id, streamer_id)
     if listing is None or not listing["listed"]:
         return NOT_ON_THE_LIST_ANY_MORE.format(given=str(streamer_id))
@@ -1412,6 +1430,9 @@ async def follow_spotlight(
     """A channel is followed exactly as a person is: the first follow makes the role."""
     if not is_on(bot, guild.id):
         return OFF
+    refused = await members.refusal(bot, guild, member)
+    if refused:
+        return refused
     if spotlight is None:
         return NO_SUCH_SPOTLIGHT.format(given="That channel")
     name = spotlight_name(spotlight)
@@ -1439,6 +1460,9 @@ async def set_event_pings(
     feed: str = BOTH_FEEDS,
     via: str = VIA_DISCORD,
 ) -> str:
+    refused = await members.refusal(bot, guild, member) if add else None
+    if refused:
+        return refused
     role_id = feed_role_id(bot, guild.id, feed)
     if not role_id:
         return NO_RAID_ROLE if feed == RAID_FEED else NO_EVENTS_ROLE

@@ -834,6 +834,10 @@
       "pings_fan_role_on_unlink": "what happens to a streamer's follower role when they unlink Twitch or opt out of announcements. keep — the default — leaves it alone, and since nothing is announced nobody is pinged by it; delete takes the role off the server",
       "pings_fan_role_template": "what a streamer's own follower role is called. {name} is their display name at the moment the role is made and is the only field there is; *{name} pings* by default",
       "pings_log_level": "which ping roles log lines reach the Discord log channel: off, important (anything that acted on a member, or failed) or all. Every line is kept on the dashboard and in `/pings` ▸ **Logs** either way",
+      "pings_member_only": "whether only people with the role audit's member role (role_audit_member_role_ids) may give themselves a ping role. off — the default — changes nothing; on keeps the Events, raid-train and streamer roles off Discord's onboarding screen and refuses anybody the role audit would list on /pings. Roles already worn stay, and staff can still give anybody a role",
+      "pings_member_only_onboarding_said": "what the /pings Onboarding card and its Sync now say while pings_member_only is on and Black Bloc keeps the ping roles off Discord's onboarding screen",
+      "pings_member_only_said": "what a person without the member role is told, on /pings, when pings_member_only is on and they try to turn a ping on or follow a streamer. It takes {role}",
+      "pings_member_only_unset_said": "what staff see on /pings while pings_member_only is on and role_audit_member_role_ids is blank, so the switch refuses nobody",
       "pings_mode": "whether members can opt in to pings at all. off — the default — stops every opt-in and every ping, and takes back every ping role Black Bloc itself put on a member (asked first, with how many); a role worn from anywhere else stays. on lets members take the shared Events role and follow individual streamers; switching back on gives nothing back",
       "pings_off_confirm_button": "the button that confirms pings_mode off and takes those roles back",
       "pings_off_confirm_said": "what staff are asked before pings_mode goes off while members wear ping roles Black Bloc put on them. It takes {count}",
@@ -2514,6 +2518,7 @@
       "keys": [
         "community",
         "managed",
+        "member_only",
         "last_synced_at",
         "more_on_pings",
         "foreign_prompts",
