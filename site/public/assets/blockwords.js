@@ -233,6 +233,7 @@ const BUTTON_BLOCKS = {
       ['marathon_block_added_said', 'When it gives the role'],
       ['marathon_block_removed_said', 'When it takes the role back'],
       ['marathon_block_unset_said', 'While no role is picked'],
+      ['pings_member_only_marathon_said', 'When members only refuses'],
     ],
   },
   pingsfollow: {

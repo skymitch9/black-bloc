@@ -4,6 +4,7 @@ from typing import Any
 
 import discord
 
+from . import pings_members as members
 from .button_block import ButtonLook, Words
 from .button_block import look as button_look
 from .button_block import said as button_said
@@ -16,6 +17,7 @@ from .settings_store import (
     MARATHON_BLOCK_TITLE,
     MARATHON_BLOCK_UNSET_SAID,
     MARATHON_ROLE_ID,
+    PINGS_MEMBER_ONLY_MARATHON_KEY,
 )
 
 BLOCK_HEAD = "marathonrole:toggle"
@@ -90,6 +92,15 @@ def unset_said(store: Any, guild_id: int) -> str:
     return said(store, guild_id, MARATHON_BLOCK_UNSET_SAID)
 
 
+async def guest_refusal(bot: Any, guild: Any, member: Any) -> str | None:
+    """The words a guest is told while pings_member_only is on, or None for anybody let through."""
+    if not await members.is_guest(bot, guild, member):
+        return None
+    return members.word(
+        bot, guild.id, PINGS_MEMBER_ONLY_MARATHON_KEY, role=members.role_name(bot, guild)
+    )
+
+
 __all__ = [
     "BLOCK_HEAD",
     "BLOCK_WORDS",
@@ -104,6 +115,7 @@ __all__ = [
     "added_said",
     "block_drawn",
     "block_look",
+    "guest_refusal",
     "removed_said",
     "role_id_of",
     "unsafe",

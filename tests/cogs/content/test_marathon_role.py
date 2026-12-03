@@ -252,3 +252,86 @@ async def test_the_button_is_registered_by_the_marathon_cog_so_it_outlives_a_res
     await Marathons.cog_load(made)
 
     assert registered[-1] is cog_role.MarathonRoleButton
+
+
+MEMBER_ROLE = 61
+
+
+@pytest.fixture
+async def member_only(bot, role):
+    bot.guild.roles[MEMBER_ROLE] = FakeRole(MEMBER_ROLE, "Member")
+    await bot.store.set(GUILD, "role_audit_member_role_ids", [MEMBER_ROLE])
+    await bot.store.set(GUILD, "pings_member_only", True)
+    return bot.guild.roles[MEMBER_ROLE]
+
+
+async def test_with_members_only_on_a_guest_is_refused_in_words_before_any_role(
+    bot, member_only, db
+):
+    guest = FakeMember()
+    pressed = FakeInteraction(bot, guest)
+
+    await cog_role.toggle_marathon_role(pressed)
+
+    assert guest.roles == [] and guest.reasons == []
+    assert "Marathon role is for members" in pressed.said and "**Member**" in pressed.said
+    assert "ask staff" in pressed.said and "Ping roles" not in pressed.said
+    assert await logged(db) == []
+
+
+async def test_with_members_only_on_a_guest_wearing_the_role_can_still_drop_it(
+    bot, role, member_only, db
+):
+    guest = FakeMember()
+    guest.roles = [role]
+    pressed = FakeInteraction(bot, guest)
+
+    await cog_role.toggle_marathon_role(pressed)
+
+    assert guest.roles == [] and "off you now" in pressed.said
+    assert [kind for kind, _ in await logged(db)] == ["marathon.role_left"]
+
+
+async def test_with_members_only_on_a_member_still_gets_the_role(bot, role, member_only):
+    member = FakeMember()
+    member.roles = [member_only]
+    pressed = FakeInteraction(bot, member)
+
+    await cog_role.toggle_marathon_role(pressed)
+
+    assert role in member.roles and "**Marathon**" in pressed.said
+
+
+async def test_with_members_only_on_but_no_member_role_set_nobody_is_refused(
+    bot, role, member_only
+):
+    await bot.store.set(GUILD, "role_audit_member_role_ids", [])
+    guest = FakeMember()
+    pressed = FakeInteraction(bot, guest)
+
+    await cog_role.toggle_marathon_role(pressed)
+
+    assert guest.roles == [role]
+
+
+async def test_with_members_only_off_a_guest_gets_the_role_exactly_as_before(bot, role, db):
+    bot.guild.roles[MEMBER_ROLE] = FakeRole(MEMBER_ROLE, "Member")
+    await bot.store.set(GUILD, "role_audit_member_role_ids", [MEMBER_ROLE])
+    guest = FakeMember()
+    pressed = FakeInteraction(bot, guest)
+
+    await cog_role.toggle_marathon_role(pressed)
+
+    assert bot.store.get(GUILD, "pings_member_only") is False
+    assert guest.roles == [role]
+    assert pressed.said == cog_role.helpers.added_said(bot.store, GUILD, role)
+    assert [kind for kind, _ in await logged(db)] == ["marathon.role_joined"]
+
+
+async def test_staff_can_reword_the_marathon_refusal(bot, member_only):
+    await bot.store.set(GUILD, "pings_member_only_marathon_said", "Members first: {role}.")
+    pressed = FakeInteraction(bot, FakeMember())
+
+    await cog_role.toggle_marathon_role(pressed)
+
+    assert pressed.said == "Members first: Member."

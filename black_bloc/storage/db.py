@@ -9,7 +9,7 @@ import aiosqlite
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 112
+SCHEMA_VERSION = 113
 
 APPLICATION_FORMS_COLUMNS = """    id                INTEGER PRIMARY KEY AUTOINCREMENT,
     guild_id          INTEGER NOT NULL,
@@ -1741,6 +1741,7 @@ CREATE TABLE IF NOT EXISTS tournament_sets (
     period_words     TEXT,
     decided_by       TEXT,
     held             INTEGER NOT NULL DEFAULT 0,
+    told             TEXT,
     UNIQUE (tournament_id, key)
 );
 
@@ -2031,6 +2032,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("tournament_sets", "period_words", "TEXT"),
     ("tournament_sets", "decided_by", "TEXT"),
     ("tournament_sets", "held", "INTEGER NOT NULL DEFAULT 0"),
+    ("tournament_sets", "told", "TEXT"),
     ("tournaments", "picks_lock_at", "TEXT"),
     ("tournaments", "picks_points", "TEXT"),
     ("tournaments", "picks_on", "INTEGER NOT NULL DEFAULT 1"),

@@ -301,6 +301,27 @@ async def test_an_organiser_reporting_a_guests_set_decides_it_and_the_member_is_
     assert told == [ADA]
 
 
+async def test_an_organisers_report_form_tells_both_players_once_with_who_recorded_it(
+    bot, guild
+):
+    tid = await running(bot, guild, ADA, BEA, format="single", best_of_finals=3)
+    for _ in range(2):
+        press = pressing(bot, TO)
+        await buttons_.set_pressed(press, tid, "W1-1", cards.REPORT)
+        fill(press.modal, score_a="2", score_b="1")
+        await press.modal.on_submit(press)
+
+    told = [
+        (target, d["dm"], d["text"].split(":")[0])
+        for kind, _, target, d in await rows(bot.db)
+        if kind == "brackets.would_dm"
+    ]
+    assert told == [
+        (ADA, "brackets_dm_reported", "Tess recorded W1-1 in **Knuck Up 12**"),
+        (BEA, "brackets_dm_reported", "Tess recorded W1-1 in **Knuck Up 12**"),
+    ]
+
+
 async def test_no_set_form_opens_while_the_mode_is_off(bot, guild):
     tid = await running(bot, guild, ADA, BEA, format="single", best_of_finals=3)
     await moved(bot, guild, tid, sets.report, "W1-1", 2, 0, actor=ADA)

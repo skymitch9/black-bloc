@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
 from . import brackets_picks as picks_
 from . import brackets_store as store_
+from . import brackets_told as told_
 from .brackets import access, play, pools
 from .brackets.model import (
     COMPLETE,
@@ -162,7 +164,7 @@ async def report(
         if side is None:
             if not access.may_run(bot.store, guild, actor):
                 raise stop(bot, guild, "brackets_not_in_set_said", "not_in_set", 403, set=match.key)
-            return await overridden(
+            outcome = await overridden(
                 bot,
                 guild,
                 actor,
@@ -174,6 +176,8 @@ async def report(
                 score_a=score_of(score_a),
                 score_b=score_of(score_b),
             )
+            notice = await owed(bot, guild, row, people, match, outcome, actor)
+            return replace(outcome, notice=notice)
         moved = engine(
             bot,
             guild,
@@ -229,6 +233,29 @@ async def report(
             opponent=entrant_name(people, after.slot("b" if side == "a" else "a")),
         )
         return touched(outcome, moved, gone)
+
+
+async def owed(
+    bot: Any, guild: Any, row: Any, people: dict, match: Any, outcome: Any, actor: Any
+) -> Any:
+    """The players' DM for an organiser's report; a failure here never undoes the result."""
+    try:
+        after = (await store_.bracket(bot.db, row)).matches[match.key]
+        was = final_words(bot, guild, people, match) if match.state == COMPLETE else None
+        return await told_.claimed(
+            bot, guild, row, match, after, was, outcome.message, actor, people
+        )
+    except Exception:
+        log.exception("brackets: the report DM for %s %s was not worked out", row["id"], match.key)
+        return None
+
+
+async def remembered(bot: Any, guild: Any, row: Any, people: dict, match: Any) -> None:
+    """What a Reset clears is kept as told; a failure here never undoes the Reset."""
+    try:
+        await told_.wiped(bot, guild, row, match, final_words(bot, guild, people, match))
+    except Exception:
+        log.exception("brackets: the told mark of %s %s was not kept", row["id"], match.key)
 
 
 async def overridden(
@@ -468,6 +495,7 @@ async def reset(
             bot, guild, row, names, pools.reset, current, match.key, actor_id(actor), now_stamp()
         )
         matches, gone = await kept(bot, guild, row, moved)
+        await remembered(bot, guild, row, people, match)
         if store_.is_sports(row):
             await store_.write_sports(
                 bot.db, row["id"], match.key, {"decided_by": store_.STAFF, "held": 1}

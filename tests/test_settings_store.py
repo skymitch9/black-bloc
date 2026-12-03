@@ -1135,13 +1135,17 @@ async def test_members_only_ping_picking_ships_off_with_its_words_editable(store
         "pings_member_only_unset_said",
         "pings_member_only_unmanaged_said",
         "pings_member_only_repurposed_said",
+        "pings_member_only_marathon_said",
     ):
         assert KEY_TYPES[key] == "text" and KEY_HELP[key]
         assert store.get(7, key) == settings_store.PINGS_MEMBER_ONLY_DEFAULTS[key]
     assert "{role}" in store.get(7, "pings_member_only_said")
     assert "while pings_onboarding_managed is on" in KEY_HELP["pings_member_only"]
-    with pytest.raises(settings_store.SettingError):
-        settings_store.TEXT_CHECKS["pings_member_only_said"]("Not for you, {nobody}.")
+    assert "{role}" in store.get(7, "pings_member_only_marathon_said")
+    assert "Marathon role button" in KEY_HELP["pings_member_only"]
+    for key in ("pings_member_only_said", "pings_member_only_marathon_said"):
+        with pytest.raises(settings_store.SettingError):
+            settings_store.TEXT_CHECKS[key]("Not for you, {nobody}.")
 
 
 def test_the_ping_role_choices_refuse_anything_else():
@@ -2012,7 +2016,7 @@ async def test_the_boot_status_ships_with_both_sentences_written(store):
         store.get(7, settings_store.SHUTDOWN_STATUS_TEXT_KEY)
         == settings_store.SHUTDOWN_STATUS_TEXT
     )
-    assert len(settings_store.CORE_KEYS) == 497
+    assert len(settings_store.CORE_KEYS) == 501
 
 
 async def test_stored_values_finds_every_guild_that_set_a_key(store):
@@ -2187,7 +2191,7 @@ def test_the_golive_page_still_draws_ninety_two_keys():
     """The number the placement fixture in site/mock/golive-join.test.mjs is written against.
     A key added to one of these namespaces has to be added there too, or it lands in the
     Everything else catch-all with nobody noticing."""
-    assert len(golive_page_keys()) == 98
+    assert len(golive_page_keys()) == 99
 
 
 def test_every_golive_page_key_says_in_words_what_it_does():
@@ -2361,7 +2365,7 @@ def test_the_banter_hint_and_the_notes_header_are_two_chat_text_keys_with_shippe
         with pytest.raises(settings_store.SettingError):
             settings_store.TEXT_CHECKS[key]("x" * 601)
     assert list(settings_store.KEY_TYPES).count(BANTER_STYLE_KEY) == 1
-    assert len(settings_store.KEY_TYPES) == 1705
+    assert len(settings_store.KEY_TYPES) == 1710
 
 
 async def test_marathon_feed_notice_when_is_a_marathon_enum_defaulting_to_published(store):
