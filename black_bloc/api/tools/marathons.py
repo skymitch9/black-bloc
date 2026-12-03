@@ -72,7 +72,12 @@ from ...cogs.content.marathon_archive import (
 )
 from ...cogs.content.marathon_baf_event import set_baf_event, set_question_answer
 from ...cogs.content.marathon_baf_event import state_of as baf_event_state
-from ...cogs.content.marathon_baf_names import mark_baf_name, preview_baf_name, unmark_by_id
+from ...cogs.content.marathon_baf_names import (
+    mark_baf_name,
+    marked_names,
+    preview_baf_name,
+    unmark_by_id,
+)
 from ...cogs.content.marathon_events import (
     default_mode,
     make_run_event_now,
@@ -369,6 +374,21 @@ def pairing_row(guild: Any, row: Any) -> dict[str, Any]:
     }
 
 
+def baf_name_row(guild: Any, one: dict[str, Any]) -> dict[str, Any]:
+    paired = one["paired_to"]
+    return {
+        "id": one["id"],
+        "runner_name": one["runner_name"],
+        "added_at": one["added_at"],
+        "added_by_name": (
+            resolve_one(guild, one["added_by"])["display_name"] if one["added_by"] else None
+        ),
+        "paired_to": _id(paired),
+        "paired_name": resolve_one(guild, paired)["display_name"] if paired else None,
+        "paired_everywhere": one["paired_everywhere"],
+    }
+
+
 async def tracking_of(bot: Any, guild: Any, row: Any, *, archived: bool = False) -> dict:
     """The inbox's words for the row: found, tracked or ignored (archived for the archive),
     who and when, and the two Discord links."""
@@ -654,7 +674,11 @@ def build_router(bot: Any) -> APIRouter:
                 entry_row(guild, one, None, words, None, rule, silent) for one in state["others"]
             ],
             "labels": stored_labels(bot, guild, PEOPLE_LABELS),
+            "baf_names": await baf_names(guild),
         }
+
+    async def baf_names(guild: Any) -> list[dict[str, Any]]:
+        return [baf_name_row(guild, one) for one in await marked_names(bot.db, guild.id)]
 
     async def override_move(
         request: Request, user_id: str, on: bool, reason: Any = None
@@ -730,6 +754,15 @@ def build_router(bot: Any) -> APIRouter:
         guild = require_guild(bot)
         require_db(bot)
         return await optout_except_state(bot, guild)
+
+    @router.get("/baf-names")
+    async def marathon_baf_names() -> dict[str, Any]:
+        guild = require_guild(bot)
+        require_db(bot)
+        return {
+            "baf_names": await baf_names(guild),
+            "labels": stored_labels(bot, guild, PEOPLE_LABELS),
+        }
 
     @router.post("")
     async def marathon_create(request: Request, payload: dict[str, Any]) -> dict[str, Any]:

@@ -198,6 +198,27 @@ async def unmark_by_id(
     return await unmark_baf_name(bot, guild, actor, marathon, row, via=via)
 
 
+async def marked_names(db: Any, guild_id: int) -> list[dict[str, Any]]:
+    """The guild's marked names, each with the pairing that decides it instead, if any."""
+    pairings = await pairings_of(db, guild_id)
+    found = []
+    for row in await baf_names_of(db, guild_id):
+        decides = [one for one in pairings if one["runner_name"] == row["runner_name"]]
+        decides.sort(key=lambda one: one["marathon_id"] is not None)
+        pairing = decides[0] if decides else None
+        found.append(
+            {
+                "id": int(row["id"]),
+                "runner_name": row["runner_name"],
+                "added_by": row["added_by"],
+                "added_at": row["added_at"],
+                "paired_to": int(pairing["user_id"]) if pairing is not None else None,
+                "paired_everywhere": pairing is not None and pairing["marathon_id"] is None,
+            }
+        )
+    return found
+
+
 async def unmark_by_name(
     bot: Any, guild: Any, actor: Any, marathon: Any, name: Any, *, via: str = VIA_DISCORD
 ) -> Outcome:
@@ -207,6 +228,7 @@ async def unmark_by_name(
 
 __all__ = [
     "mark_baf_name",
+    "marked_names",
     "preview_baf_name",
     "rematch_everywhere",
     "unmark_baf_name",

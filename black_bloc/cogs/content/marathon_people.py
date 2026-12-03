@@ -444,6 +444,10 @@ async def build_people(
     lines += ["", mp.PEOPLE_SCHEDULE]
     if days:
         view.add_item(DayPick(days[: mp.SELECT_CAP], view.day))
+    marked = await marked_of(bot, guild)
+    if marked:
+        lines += ["", mp.MARKED_HEAD.format(names=", ".join(marked_word(one) for one in marked))]
+        view.add_item(MarkedPick(marked[: mp.SELECT_CAP], unmark_label(bot, guild)))
     if wanted is not None:
         if len(wanted.runs) > mp.SELECT_CAP:
             lines.append(
@@ -452,6 +456,26 @@ async def build_people(
         view.add_item(SlotPick(wanted.runs[: mp.SELECT_CAP], zone))
     view.add_item(keyed(bot, guild, BACK))
     return (discord.Embed(title=marathon["name"], description=clamped(lines)), view)
+
+
+async def marked_of(bot: Any, guild: Any) -> list[dict[str, Any]]:
+    from .marathon_baf_names import marked_names
+
+    return await marked_names(bot.db, guild.id)
+
+
+def marked_word(one: dict[str, Any]) -> str:
+    if one["paired_to"] is None:
+        return f"**{one['runner_name']}**"
+    return mp.MARKED_PAIRED.format(
+        name=f"**{one['runner_name']}**", member=f"<@{one['paired_to']}>"
+    )
+
+
+def unmark_label(bot: Any, guild: Any) -> str:
+    from .marathon_announce import words
+
+    return words(bot, guild.id, MARATHON_PEOPLE_BUTTON_UNBAF_NAME_KEY)
 
 
 def slot_card(
@@ -892,6 +916,30 @@ class PersonPick(discord.ui.Select):
         view = self.view
         await open_people(
             interaction, view.marathon_id, view, run_id=view.run_id, person=self.values[0]
+        )
+
+
+class MarkedPick(discord.ui.Select):
+    """Stop counting a marked name as BaF, from the guild's whole list."""
+
+    def __init__(self, marked: list[dict[str, Any]], label: str) -> None:
+        super().__init__(
+            placeholder=label[:150],
+            options=[
+                discord.SelectOption(label=str(one["runner_name"])[:100], value=str(one["id"]))
+                for one in marked
+            ],
+            row=3,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        from .marathon_baf_names import unmark_by_id
+
+        name_id = self.values[0]
+        await people_move(
+            interaction,
+            self.view,
+            lambda bot, guild, actor, row: unmark_by_id(bot, guild, actor, row, name_id),
         )
 
 

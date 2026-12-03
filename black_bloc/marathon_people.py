@@ -48,6 +48,8 @@ PICK_SLOT = "…then a slot"
 PICK_PERSON = "Pick a person in this slot…"
 PICK_LINK = "Link to a member…"
 NO_TWITCH = "no Twitch channel"
+MARKED_HEAD = "**Counted as " + BAF + ", no member** — {names}"
+MARKED_PAIRED = "{name} (the pairing to {member} decides)"
 BAF_MARK = " ✦" + BAF
 
 NO_LOGIN = (

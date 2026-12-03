@@ -653,3 +653,39 @@ async def test_the_question_says_zero_when_no_run_ahead_has_the_name(bot, cog): 
     assert found.ok and found.value == {"runner_name": "Nobody At All", "runs": 0, "marathons": 0}
     assert "That is 0 runs on 0 marathons ahead" in found.message
     assert await cogmod.baf_names_of(bot.db, GUILD) == []
+
+
+async def test_the_staff_view_lists_the_marked_names_and_stops_one_from_the_list(bot, cog):  # noqa: F811
+    from black_bloc.cogs.content.marathon_baf_names import mark_baf_name
+
+    marathon = await get_marathon(bot.db, GUILD, (await added(bot))["id"])
+    for name in ("TheKing", "Loner"):
+        assert (await mark_baf_name(bot, bot.guild, FakeActor(), marathon, name)).ok
+    paired = await cogmod.pair_runner(bot, bot.guild, FakeActor(), marathon, "Loner", PEAS)
+    stays = mt.PAIRED_MARK_STAYS.format(runner="Loner")
+    assert paired.message == mt.PAIRED.format(runner="Loner", member=f"<@{PEAS}>") + stays
+
+    embed, view = await people.build_people(bot, bot.guild, FakeActor(), marathon["id"])
+    assert (
+        f"**Counted as BaF, no member** — **loner** (the pairing to <@{PEAS}> decides), **theking**"
+        in embed.description
+    )
+    (pick,) = [one for one in view.children if isinstance(one, people.MarkedPick)]
+    assert pick.placeholder == "Stop counting as BaF"
+    assert [one.label for one in pick.options] == ["loner", "theking"]
+    bot.store.is_staff = lambda member: getattr(member, "id", None) != 42
+    member_embed, member_view = await people.build_people(
+        bot, bot.guild, Member(42), marathon["id"]
+    )
+    assert "Counted as BaF" not in member_embed.description
+    assert not [one for one in member_view.children if isinstance(one, people.MarkedPick)]
+
+    pick._values = [pick.options[1].value]
+    pressed = FakeInteraction(bot, FakeActor(), bot.guild)
+    await pick.callback(pressed)
+    assert pressed.sent == mt.BAF_NAME_UNMARKED.format(runner="theking")
+    assert [row["runner_name"] for row in await cogmod.baf_names_of(bot.db, GUILD)] == ["loner"]
+
+    pairing = await cogmod.pairing_by_id(bot.db, GUILD, paired.value)
+    undone = await cogmod.unpair_runner(bot, bot.guild, FakeActor(), marathon, pairing)
+    assert undone.message.endswith(mt.UNPAIRED_MARK_BACK.format(runner="loner"))

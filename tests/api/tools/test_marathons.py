@@ -38,6 +38,7 @@ ROUTES = [
     ("DELETE", "/api/marathons/1/people/77/opt-out"),
     ("POST", "/api/marathons/1/baf-names"),
     ("POST", "/api/marathons/1/baf-names/preview"),
+    ("GET", "/api/marathons/baf-names"),
     ("DELETE", "/api/marathons/1/baf-names/1"),
     ("POST", "/api/marathons/baf-override/77"),
     ("DELETE", "/api/marathons/baf-override/77"),
@@ -2050,3 +2051,36 @@ async def test_the_site_previews_a_mark_in_the_confirms_words_and_writes_nothing
     assert "Pick or type" in odd.json()["message"]
     odd = client.post(f"/api/marathons/{marathon_id}/baf-names/preview", json={"runner_name": 5})
     assert odd.status_code == 422 and odd.json()["error"] == "no_runner"
+
+
+async def test_the_marked_names_are_listed_say_when_a_pairing_decides_and_an_operator_reads_them(
+    client, sign_in, web, cog, wf
+):
+    sign_in(client)
+    marathon_id = add(client).json()["id"]
+    for name in ("Interview Crew", "Loner"):
+        marked = client.post(f"/api/marathons/{marathon_id}/baf-names", json={"runner_name": name})
+        assert marked.status_code == 200, marked.text
+    paired = client.post(
+        f"/api/marathons/{marathon_id}/people",
+        json={"runner_name": "Loner", "user_id": str(SKY), "everywhere": True},
+    )
+    assert paired.status_code == 200
+    assert "still counts as BaF with no member" in paired.json()["message"]
+
+    listed = client.get("/api/marathons/baf-names").json()
+    rows = {one["runner_name"]: one for one in listed["baf_names"]}
+    assert set(rows) == {"interview crew", "loner"}
+    assert rows["interview crew"]["paired_to"] is None
+    assert rows["loner"]["paired_to"] == str(SKY) and rows["loner"]["paired_everywhere"] is True
+    assert listed["labels"]["unbaf_name"] == "Stop counting as BaF"
+    board = client.get(f"/api/marathons/{marathon_id}/people").json()
+    assert board["baf_names"] == listed["baf_names"]
+
+    client.cookies.clear()
+    web.settings.operator_read_token = "operator-read-token-long-enough-to-be-taken"
+    bearer = {"Authorization": "Bearer operator-read-token-long-enough-to-be-taken"}
+    assert client.get("/api/marathons/baf-names", headers=bearer).status_code == 200
+    path = f"/api/marathons/{marathon_id}/baf-names/{rows['loner']['id']}"
+    gone = client.delete(path, headers=bearer)
+    assert gone.status_code == 403

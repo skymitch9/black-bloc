@@ -118,6 +118,8 @@ const OPEN_GOLIVE = 'Open on Go-live ↗';
 const ON_GOLIVE = 'already on the Go-live page ↗';
 const GOLIVE_HREF = 'golive.html#streamers';
 const OTHER_PAIRINGS = 'Links to names not on this schedule · {count}';
+const MARKED_NAMES = `Counted as ${BAF}, no member · {count}`;
+const MARKED_PAIRED = ' · the pairing to {member} decides';
 const PEOPLE_FAILED = 'The people on this schedule could not be read just now. Reload to try again.';
 const PART_WORDS = { runner: 'runner', host: 'host', commentator: 'on commentary' };
 const SOURCES_BUTTON = 'Sources…';
@@ -932,6 +934,19 @@ function otherPairings(marathon, say, board) {
   ])));
 }
 
+function markedNames(marathon, say, board) {
+  if (shown.archived) return null;
+  const rows = board.baf_names || [];
+  if (!rows.length) return null;
+  const labels = board.labels || {};
+  return foldout(said(MARKED_NAMES, { count: rows.length }), rows.map((one) => el('p', { class: 'field-help mx-line mx-marked' }, [
+    el('strong', { text: one.runner_name }),
+    one.paired_to ? el('span', { class: 'cell-quiet', text: said(MARKED_PAIRED, { member: one.paired_name || one.paired_to }) }) : null,
+    el('span', { text: ' ' }),
+    button(labels.unbaf_name, () => unmarkBafName(marathon, say, one.id), { tone: 'quiet' }),
+  ])));
+}
+
 function peopleCard(marathon, board, say) {
   if (!board || board.error) {
     const found = (board && board.error) || { text: PEOPLE_FAILED, tone: 'warn' };
@@ -945,6 +960,7 @@ function peopleCard(marathon, board, say) {
     el('h4', { class: 'mx-block-head', text: SCHEDULE_HEAD }),
     ...scheduleBlock(marathon, say, board),
     otherPairings(marathon, say, board),
+    markedNames(marathon, say, board),
   ]);
 }
 

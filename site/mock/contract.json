@@ -7456,6 +7456,29 @@
     },
     {
       "method": "GET",
+      "path": "/api/marathons/baf-names",
+      "read_by": [
+        "operators — every schedule name counted as BaF with no member; the People card reads the same list from the board"
+      ],
+      "shape": "object",
+      "keys": [
+        "baf_names",
+        "labels"
+      ],
+      "rows": {
+        "baf_names": [
+          "id",
+          "runner_name",
+          "added_at",
+          "added_by_name",
+          "paired_to",
+          "paired_name",
+          "paired_everywhere"
+        ]
+      }
+    },
+    {
+      "method": "GET",
       "path": "/api/marathons/{marathon_id}/people",
       "read_by": [
         "marathons-section.js (events.html) the drawer's People card — the BaF block and the schedule by day and slot"
@@ -7467,9 +7490,19 @@
         "pairings",
         "baf",
         "others",
-        "labels"
+        "labels",
+        "baf_names"
       ],
       "rows": {
+        "baf_names": [
+          "id",
+          "runner_name",
+          "added_at",
+          "added_by_name",
+          "paired_to",
+          "paired_name",
+          "paired_everywhere"
+        ],
         "baf": [
           "key",
           "name",

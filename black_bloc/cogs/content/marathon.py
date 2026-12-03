@@ -541,6 +541,11 @@ async def baf_names_of(db: Any, guild_id: int) -> list[Any]:
     return list(await cur.fetchall())
 
 
+async def is_marked(db: Any, guild_id: int, name: Any) -> bool:
+    key = mt.runner_key(name)
+    return any(row["runner_name"] == key for row in await baf_names_of(db, guild_id))
+
+
 async def baf_name_by_id(db: Any, guild_id: int, name_id: Any) -> Any:
     try:
         wanted = int(name_id)
@@ -1073,8 +1078,12 @@ async def pair_runner(
             "via": via,
         },
     )
-    said = mt.PAIRED_EVERYWHERE if everywhere else mt.PAIRED
-    return Outcome(True, said.format(runner=name, member=f"<@{member_id}>"), value=pairing_id)
+    said = (mt.PAIRED_EVERYWHERE if everywhere else mt.PAIRED).format(
+        runner=name, member=f"<@{member_id}>"
+    )
+    if await is_marked(bot.db, guild.id, name):
+        said += mt.PAIRED_MARK_STAYS.format(runner=name)
+    return Outcome(True, said, value=pairing_id)
 
 
 async def unpair_runner(
@@ -1100,7 +1109,10 @@ async def unpair_runner(
             "via": via,
         },
     )
-    return Outcome(True, mt.UNPAIRED.format(runner=pairing["runner_name"]))
+    said = mt.UNPAIRED.format(runner=pairing["runner_name"])
+    if await is_marked(bot.db, guild.id, pairing["runner_name"]):
+        said += mt.UNPAIRED_MARK_BACK.format(runner=pairing["runner_name"])
+    return Outcome(True, said)
 
 
 async def rematched(bot: Any, guild: Any, marathon: Any, actor: Any) -> None:
@@ -3999,6 +4011,7 @@ __all__ = [
     "baf_names_of",
     "delete_baf_name",
     "insert_baf_name",
+    "is_marked",
     "pair_runner",
     "pairings_of",
     "post_board",

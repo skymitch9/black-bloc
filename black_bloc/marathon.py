@@ -151,6 +151,13 @@ BAF_NAME_MATCHED = (
     "**{runner}** already matches {member} on this schedule, so it was not marked. To make the "
     "name a person, use Link."
 )
+PAIRED_MARK_STAYS = (
+    " **{runner}** still counts as " + BAF + " with no member wherever no pairing decides it; "
+    "Stop counting as " + BAF + " is beside it in the People view's counted names."
+)
+UNPAIRED_MARK_BACK = (
+    " **{runner}** counts as " + BAF + " with no member again wherever no member matches it."
+)
 NO_BAF_NAME = "Pick or type the name as the schedule writes it, so nothing was marked."
 NO_SUCH_BAF_NAME = "That name does not count as " + BAF + " any more, so nothing was changed."
 SHOUTED = "The shoutout for **{game}** is out."

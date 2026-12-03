@@ -11004,6 +11004,28 @@ route('GET', '/api/marathons/optout-except', (context) => {
   return marathonOptoutExcept();
 });
 
+// The bot's marathon_baf_names.marked_names: every marked name, and the pairing that decides it instead.
+function marathonBafNamesList() {
+  return state.marathonBafNames.map((one) => {
+    const pairing = state.marathonPeople.find((p) => p.runner_name === one.runner_name && p.marathon_id === null)
+      || state.marathonPeople.find((p) => p.runner_name === one.runner_name);
+    return {
+      id: one.id,
+      runner_name: one.runner_name,
+      added_at: one.added_at,
+      added_by_name: one.added_by ? memberName(one.added_by) : null,
+      paired_to: pairing ? String(pairing.user_id) : null,
+      paired_name: pairing ? memberName(pairing.user_id) : null,
+      paired_everywhere: Boolean(pairing && pairing.marathon_id === null),
+    };
+  }).sort((a, b) => a.runner_name.localeCompare(b.runner_name) || a.id - b.id);
+}
+
+route('GET', '/api/marathons/baf-names', (context) => {
+  requireStaff(context.session);
+  return { baf_names: marathonBafNamesList(), labels: marathonStoredLabels(MARATHON_PEOPLE_LABELS) };
+});
+
 route('GET', '/api/marathons/member-rule', (context) => {
   requireStaff(context.session);
   return marathonMemberRule();
@@ -11384,6 +11406,7 @@ function marathonBoard(row) {
     baf: entries.filter((one) => one.member || one.generic).sort((a, b) => marathonBafOrder(a).localeCompare(marathonBafOrder(b)) || a.name.localeCompare(b.name)),
     others: entries.filter((one) => !one.member && !one.generic).sort((a, b) => a.key.localeCompare(b.key)),
     labels: marathonStoredLabels(MARATHON_PEOPLE_LABELS),
+    baf_names: marathonBafNamesList(),
   };
 }
 
