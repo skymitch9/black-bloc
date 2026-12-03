@@ -739,7 +739,7 @@ async def move_train(
 
 def may_resize(bot: Any, member: Any, train: Any) -> bool:
     return rt.may_resize_as(
-        staff=bool(bot.store.is_staff(member)),
+        staff=is_organizer(bot, member),
         member_id=getattr(member, "id", None),
         organizer_id=_row(train, "organizer_id"),
     )
