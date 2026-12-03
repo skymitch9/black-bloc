@@ -40,6 +40,10 @@ class Block(NamedTuple):
         return [int(one["user_id"]) for one in self.hosts]
 
     @property
+    def member_ids(self) -> list[int]:
+        return [one for one in self.user_ids if not mt.is_generic(one)]
+
+    @property
     def names(self) -> str:
         return ", ".join(str(one["name"]) for one in self.hosts)
 

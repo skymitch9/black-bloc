@@ -618,3 +618,11 @@ def test_the_two_staff_moves_read_as_sentences():
     )
     assert found[1]["text"] == f"**Bombun** set to start at {{{{at:{to}}}}} (was {{{{at:{was}}}}})"
     assert [one["kind"] for one in found] == ["day_shifted", "start_set"]
+
+
+def test_a_baf_name_on_the_schedule_page_is_baf_with_no_member_and_no_member_links():
+    crew = {"name": "Back to Black Crew", "login": "gdq", "part": "runner", "user_id": -4}
+    found = page.person_row(crew, {-4: "nope"}, {}, lambda user_id: f"member {user_id}")
+    assert found["baf"] is True
+    assert found["user_id"] is None and found["member_name"] is None
+    assert found["twitch_url"] == page.twitch_url("gdq") and found["twitch_from"] == page.SCHEDULE

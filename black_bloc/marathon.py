@@ -9,6 +9,8 @@ from datetime import UTC, datetime, timedelta
 from difflib import SequenceMatcher
 from typing import Any, NamedTuple
 
+from discord.utils import escape_mentions
+
 from .golive import parse_ts
 from .marathon_sources import (
     COMMENTATOR,
@@ -18,6 +20,7 @@ from .marathon_sources import (
     Run,
     event_url,
     publishes_actuals,
+    unlinked,
     utc_iso,
 )
 from .settings_store import (
@@ -82,6 +85,7 @@ PART_ORDER = (RUNNER, HOST, COMMENTATOR)
 NOT_OURS = "not_ours"
 NOT_OURS_ID = "not_ours_id"
 NOT_OURS_ROLE = "role"
+BAF_NAME = "baf_name"
 MESSAGE_LIMIT = 2000
 TWITCH_URL = "https://twitch.tv/{login}"
 
@@ -372,6 +376,30 @@ def runner_key(name: Any) -> str:
     return " ".join(str(name or "").split()).lower()
 
 
+def generic_id(row_id: Any) -> int:
+    return -int(row_id)
+
+
+def baf_name_id(value: Any) -> int | None:
+    """The marathon_baf_names row behind a generic person, or None for anyone else."""
+    if not is_generic(value):
+        return None
+    return -int(value.get("user_id") if isinstance(value, dict) else value)
+
+
+def is_generic(value: Any) -> bool:
+    """A schedule name staff count as BaF with no member: a person dict or its stand-in id."""
+    found = value.get("user_id") if isinstance(value, dict) else value
+    try:
+        return int(found) < 0
+    except (TypeError, ValueError):
+        return False
+
+
+def baf_name_text(person: Any) -> str:
+    return escape_mentions(unlinked(_person(person, "name") or ""))
+
+
 def match_people(
     people: Any,
     links: dict[str, int],
@@ -384,11 +412,17 @@ def match_people(
     hosts_count: bool = True,
     commentators_count: bool = True,
     not_ours: Any = frozenset(),
+    named_baf: Any = (),
 ) -> list[dict[str, Any]]:
-    """Staff pairings first, then the member's Twitch link, then — only for a name the schedule
-    gave no link for — a member whose Discord username is exactly that name. A member in
-    `not_ours` is left unmatched and carries why."""
+    """Staff pairings first, then a name staff count as BaF with no member (`named_baf`), then
+    the member's Twitch link, then — only for a name the schedule gave no link for — a member
+    whose Discord username is exactly that name. A member in `not_ours` is left unmatched and
+    carries why."""
     excluded = {int(one) for one in not_ours or ()}
+    generic = {
+        runner_key(_cell(row, "runner_name")): generic_id(_cell(row, "id"))
+        for row in named_baf or ()
+    }
     here: dict[str, Any] = {}
     everywhere: dict[str, Any] = {}
     for row in pairings or ():
@@ -411,16 +445,19 @@ def match_people(
         login = fixed or sheet
         user_id: int | None = None
         if part == RUNNER or (match_hosts and (part != HOST or scan_hosts)):
-            user_id = int(_cell(pairing, "user_id")) if pairing is not None else None
+            user_id = int(_cell(pairing, "user_id")) if pairing is not None else generic.get(key)
             borrowed = bool(lent) and not fixed
             if user_id is None and login and not borrowed:
                 user_id = lowered.get(str(login).lower())
             if user_id is None and (not login or borrowed):
                 user_id = named.get(key)
-        held = user_id if user_id is not None and int(user_id) in excluded else None
+        member = user_id is not None and not is_generic(user_id)
+        held = user_id if member and int(user_id) in excluded else None
         if held is not None:
             user_id = None
         one = {"name": name, "login": login, "part": part, "user_id": user_id}
+        if is_generic(user_id):
+            one[BAF_NAME] = True
         if held is not None:
             one[NOT_OURS] = NOT_OURS_ROLE
             one[NOT_OURS_ID] = int(held)
@@ -1047,12 +1084,24 @@ def stamp_of(value: Any, style: str) -> str:
     return f"<t:{unix(at)}:{style}>" if at is not None else "—"
 
 
+def written(person: dict[str, Any]) -> str:
+    if person.get("plain"):
+        return str(person["plain"])
+    if is_generic(person):
+        return baf_name_text(person)
+    return f"<@{int(person['user_id'])}>"
+
+
 def mention_line(people: list[dict[str, Any]]) -> str:
-    return ", ".join(str(one.get("plain") or f"<@{int(one['user_id'])}>") for one in people)
+    return ", ".join(written(one) for one in people)
+
+
+def ours_ids(row: Any) -> list[int]:
+    return [int(one["user_id"]) for one in ours(people_of(row))]
 
 
 def member_ids(row: Any) -> list[int]:
-    return [int(one["user_id"]) for one in ours(people_of(row))]
+    return [one for one in ours_ids(row) if not is_generic(one)]
 
 
 def run_url(row: Any, channel_login: Any, fallback: str = "", *, people: Any = None) -> str:

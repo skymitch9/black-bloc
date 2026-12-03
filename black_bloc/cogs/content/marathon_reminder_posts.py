@@ -339,7 +339,7 @@ async def follow_opt(cog: Any, guild: Any, marathon: Any, user_ids: Any) -> None
         return
     runs = await runs_of(bot.db, fresh["id"])
     for row in runs:
-        if not followed(row) or not wanted & set(mt.member_ids(row)):
+        if not followed(row) or not wanted & set(mt.ours_ids(row)):
             continue
         posts = mrem.of_run(row)
 

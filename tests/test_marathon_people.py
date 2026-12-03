@@ -130,3 +130,24 @@ def test_a_person_is_found_by_login_or_name_and_a_slot_maps_back_to_its_entry():
     assert mp.find_entry(entries, "nobody") is None
     person = mt.people_of(RUNS[1])[2]
     assert mp.entry_for(entries, 2, person)["name"] == "Peas"
+
+
+def test_a_baf_name_is_on_the_baf_side_matched_by_staff_with_no_member_and_no_near_miss():
+    crew = {"name": "Back to Black Crew", "login": None, "part": "runner", "user_id": -4}
+    runs = [
+        {
+            "id": 1,
+            "state": mt.UPCOMING,
+            "game": "Pre-show",
+            "category": "",
+            "scheduled_at": at(30),
+            "ends_at": at(60),
+            "people": json.dumps([crew]),
+        }
+    ]
+    entries = mp.group_people(runs)
+    baf, others = mp.split_people(entries)
+    assert [one["name"] for one in baf] == ["Back to Black Crew"] and others == []
+    assert mp.matched_by(baf[0], [], {}, marathon_id=1) == (mp.BY_GENERIC, None)
+    assert mp.member_of(baf[0]) is None and mp.member_of({"user_id": 9}) == 9
+    assert mp.looks_like(baf[0], {"backtoblackcrew": 7}) is None

@@ -759,3 +759,22 @@ def test_the_policy_carries_the_couch_default():
         {}, runners_default=True, hosts_default=False, mention_default=True, couch_default=True
     )
     assert found.couch_on is True
+
+
+CREW = {"name": "Back to Black Crew", "user_id": -4, "login": None, "part": "runner"}
+
+
+def test_a_baf_name_is_announced_by_the_defaults_always_plain_and_carries_no_move_or_line():
+    row = a_run(3, [CREW, SKY])
+    assert [one["user_id"] for one in ma.run_people(row, ma.Policy())] == [-4, 9001]
+    assert ma.run_people(row, ma.Policy(runners_on=False)) == []
+    assert ma.Policy(mention_default=True).plain(-4)
+    assert ma.Policy(mention_default=True, mentions={-4: ma.MENTION}).plain(-4)
+    assert not ma.Policy(mention_default=True).plain(9001)
+    made = ma.moves(1, row, ma.Policy(), LABELS)
+    assert [one.user_id for one in made] == [9001]
+    assert "-4" not in " ".join(one.custom_id for one in made)
+    assert ma.state_lines(row, ma.Policy(runners_on=False), STATE_WORDS) == [
+        "Sky: not announced — runners are off"
+    ]
+    assert ma.state_lines(row, ma.Policy(), STATE_WORDS, only=-4) == []

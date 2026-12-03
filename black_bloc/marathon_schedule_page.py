@@ -163,7 +163,7 @@ def channels_of(person: Any, twitch: dict[int, str], youtube: dict[int, Any]) ->
         if url and site not in found:
             found[site] = (url, source)
 
-    user_id = person.get("user_id")
+    user_id = None if mt.is_generic(person) else person.get("user_id")
     if user_id:
         offer("twitch", twitch_url(twitch.get(int(user_id))), MEMBER)
         offer("youtube", youtube_url(youtube.get(int(user_id))), MEMBER)
@@ -183,7 +183,7 @@ def channels_of(person: Any, twitch: dict[int, str], youtube: dict[int, Any]) ->
 def person_row(
     person: Any, twitch: dict[int, str], youtube: dict[int, Any], name_of: Any
 ) -> dict[str, Any]:
-    user_id = person.get("user_id")
+    user_id = None if mt.is_generic(person) else person.get("user_id")
     return {
         "name": person.get("name"),
         "login": person.get("login") or None,

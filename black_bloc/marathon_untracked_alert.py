@@ -62,9 +62,20 @@ def parts_of(runs: Any) -> list[tuple[int, str]]:
     return found
 
 
+def tag_of(user_id: int, runs: Any) -> str:
+    if not mt.is_generic(user_id):
+        return f"<@{user_id}>"
+    for run in live_runs(runs):
+        for person in mt.people_of(run):
+            if person.get("user_id") == user_id:
+                return mt.baf_name_text(person)
+    return ""
+
+
 def who_of(runs: Any, runner: Callable[[str], str], host: Callable[[str], str]) -> str:
     return ", ".join(
-        (host if part == mt.HOST else runner)(f"<@{user_id}>") for user_id, part in parts_of(runs)
+        (host if part == mt.HOST else runner)(tag_of(user_id, runs))
+        for user_id, part in parts_of(runs)
     )
 
 

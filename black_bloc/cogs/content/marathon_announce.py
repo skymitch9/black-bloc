@@ -287,9 +287,11 @@ async def baf_people(bot: Any, guild: Any, marathon: Any) -> dict[int, str]:
     found: dict[int, str] = {}
     for row in await runs_of(bot.db, marathon["id"]):
         for one in mt.ours(mt.people_of(row)):
-            found.setdefault(int(one["user_id"]), str(one.get("name") or one["user_id"]))
+            if not mt.is_generic(one):
+                found.setdefault(int(one["user_id"]), str(one.get("name") or one["user_id"]))
     for user_id, name in (await hosts_of(bot, guild, marathon)).items():
-        found.setdefault(int(user_id), name)
+        if not mt.is_generic(user_id):
+            found.setdefault(int(user_id), name)
     return found
 
 
@@ -382,7 +384,7 @@ async def set_run_answer(
         person = next(
             (one for one in ma.baf_on(row) if str(one["user_id"]) == str(user_id).strip()), None
         )
-        if person is None:
+        if person is None or mt.is_generic(person):
             return refusal(ma.NOT_ON_RUN.format(game=row["game"]), ma.NOT_ON_RUN_CODE, 404)
         over = ma.over(row)
         if over is not None:

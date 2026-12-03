@@ -2417,6 +2417,7 @@ class Marathons(commands.Cog):
         db = self.bot.db
         links = await links_of(db)
         pairings = await pairings_of(db, guild.id)
+        named = await baf_names_of(db, guild.id)
         hosts = bool(self.bot.store.get(guild.id, MARATHON_MATCH_HOSTS_KEY))
         count = bool(self.bot.store.get(guild.id, MARATHON_HOSTS_COUNT_AS_OURS_KEY))
         usernames = usernames_of(guild)
@@ -2434,6 +2435,7 @@ class Marathons(commands.Cog):
                 hosts_count=count,
                 commentators_count=marathon["source"] != GDQ_HOTFIX,
                 not_ours=excluded,
+                named_baf=named,
             )
             if after == before:
                 continue
@@ -2443,15 +2445,17 @@ class Marathons(commands.Cog):
                 if int(person["user_id"]) in was:
                     continue
                 newly += 1
+                member = None if mt.is_generic(person) else int(person["user_id"])
                 await log_action(
                     self.bot,
                     guild,
                     "marathon.run_matched",
-                    target=int(person["user_id"]),
+                    target=member,
                     details={
                         "marathon_id": marathon["id"],
                         "run_id": row["id"],
-                        "member_id": int(person["user_id"]),
+                        "member_id": member,
+                        "baf_name": mt.is_generic(person),
                         "runner": person["name"],
                         "part": person["part"],
                         "game": row["game"],

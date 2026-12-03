@@ -12,10 +12,12 @@ BAF = mt.BAF
 BY_PAIRING = "pairing"
 BY_LINK = "link"
 BY_NAME = "username"
+BY_GENERIC = "baf_name"
 MATCHED_WORDS = {
     BY_PAIRING: "linked by staff",
     BY_LINK: "matched by their Twitch link",
     BY_NAME: "matched by their Discord name",
+    BY_GENERIC: "counted as " + BAF + " by staff, no member",
 }
 SPLIT = re.compile(r"[._\-\s]+")
 SQUASH = re.compile(r"[^a-z0-9]+")
@@ -180,12 +182,20 @@ def split_people(entries: list[dict[str, Any]]) -> tuple[list[dict], list[dict]]
     return (baf, others)
 
 
+def member_of(entry: Any) -> int | None:
+    """The Discord member behind an entry, never a generic name's stand-in id."""
+    user_id = (entry or {}).get("user_id")
+    return None if not user_id or mt.is_generic(user_id) else int(user_id)
+
+
 def matched_by(
     entry: dict[str, Any], pairings: Any, links: dict[str, int], *, marathon_id: Any
 ) -> tuple[str | None, Any]:
     """`(how, pairing_id)` for a member: the pairing that decided it, else their link, else name."""
     if not entry.get("user_id"):
         return (None, None)
+    if mt.is_generic(entry):
+        return (BY_GENERIC, None)
     names = {mt.runner_key(one["name"]) for one in entry["runs"]}
     here = everywhere = None
     for row in pairings or ():

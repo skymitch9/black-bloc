@@ -229,7 +229,7 @@ async def _make(
         guild,
         kind_via("marathon.host_event_made", via),
         actor=actor,
-        target=block.user_ids[0],
+        target=next(iter(block.member_ids), None),
         details=details_of(
             marathon,
             record,

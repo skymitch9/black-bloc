@@ -252,7 +252,7 @@ async def spotlight_runner(
         guild,
         kind_via("marathon.runner_spotlit", via),
         actor=actor,
-        target=entry.get("user_id"),
+        target=mp.member_of(entry),
         details={
             "marathon_id": marathon["id"],
             "name": name,
@@ -297,7 +297,7 @@ async def unspotlight_runner(
         guild,
         kind_via("marathon.runner_unspotlit", via),
         actor=actor,
-        target=(entry or {}).get("user_id"),
+        target=mp.member_of(entry),
         details={
             "marathon_id": marathon["id"],
             "name": name,
@@ -350,6 +350,14 @@ def spotlight_words(entry: dict[str, Any]) -> str:
     return mp.PEOPLE_ON_GOLIVE if entry.get("channel_id") else ""
 
 
+def who_word(person: dict[str, Any]) -> str:
+    if mt.is_generic(person):
+        return f"**{mt.baf_name_text(person)}**"
+    if person.get("user_id"):
+        return f"<@{int(person['user_id'])}>"
+    return f"**{person.get('name')}**"
+
+
 def baf_lines(bot: Any, guild: Any, baf: list[dict[str, Any]]) -> list[str]:
     """Who from BaF is on, and when — the whole answer a member gets."""
     if not baf:
@@ -357,7 +365,7 @@ def baf_lines(bot: Any, guild: Any, baf: list[dict[str, Any]]) -> list[str]:
     lines = []
     for entry in baf[:BAF_LIMIT]:
         line = mp.PEOPLE_LINE.format(
-            who=f"<@{int(entry['user_id'])}>",
+            who=who_word(entry),
             twitch=twitch_of(entry),
             part=part_words(bot, guild, entry["parts"]),
             runs=", ".join(run_chip(one) for one in entry["runs"]),
@@ -370,7 +378,7 @@ def baf_lines(bot: Any, guild: Any, baf: list[dict[str, Any]]) -> list[str]:
 
 
 def person_line(bot: Any, guild: Any, entry: Any, person: dict[str, Any]) -> str:
-    who = f"<@{int(person['user_id'])}>" if person.get("user_id") else f"**{person.get('name')}**"
+    who = who_word(person)
     how = mp.MATCHED_WORDS.get((entry or {}).get("matched_by") or "", "")
     near = (entry or {}).get("looks_like")
     if not person.get("user_id") and near:
@@ -487,7 +495,7 @@ def opt_move_for(bot: Any, guild: Any, marathon: Any, chosen: dict[str, Any]) ->
     button's own words; never for someone who is not BaF."""
     from .marathon_public import words as public_words
 
-    if not chosen.get("user_id"):
+    if not chosen.get("user_id") or mt.is_generic(chosen):
         return None
     if int(chosen["user_id"]) in ma.opted_out(marathon):
         label = public_words(bot, guild.id, MARATHON_PUBLIC_BUTTON_OPT_IN_KEY)
@@ -497,7 +505,7 @@ def opt_move_for(bot: Any, guild: Any, marathon: Any, chosen: dict[str, Any]) ->
 
 
 def announced_person(run: Any, chosen: dict[str, Any]) -> dict[str, Any] | None:
-    if not chosen.get("user_id"):
+    if not chosen.get("user_id") or mt.is_generic(chosen):
         return None
     return next(
         (one for one in ma.baf_on(run) if int(one["user_id"]) == int(chosen["user_id"])), None

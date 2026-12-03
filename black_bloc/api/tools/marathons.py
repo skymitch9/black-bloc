@@ -203,7 +203,7 @@ def stored_labels(bot: Any, guild: Any, keys: dict[str, str]) -> dict[str, str]:
 
 
 def person_row(guild: Any, person: dict[str, Any], announce: Any = None) -> dict[str, Any]:
-    user_id = person.get("user_id")
+    user_id = None if mt.is_generic(person) else person.get("user_id")
     return {
         "announce": announce(user_id) if announce is not None and user_id else None,
         "name": person.get("name"),
@@ -212,6 +212,7 @@ def person_row(guild: Any, person: dict[str, Any], announce: Any = None) -> dict
         "part": person.get("part"),
         "user_id": _id(user_id),
         "member_name": resolve_one(guild, user_id)["display_name"] if user_id else None,
+        "generic": mt.is_generic(person),
     }
 
 
@@ -271,7 +272,7 @@ def entry_row(
 ) -> dict[str, Any]:
     """One person on the People card: who they are here, how they matched, their Go-live row,
     and — for a BaF person — whether they are opted out of the marathon's public posts."""
-    user_id = entry.get("user_id")
+    user_id = None if mt.is_generic(entry) else entry.get("user_id")
     member = guild.get_member(int(user_id)) if user_id else None
     found = member_row(member) if member is not None else None
     near = entry.get("looks_like")
@@ -311,6 +312,8 @@ def entry_row(
             else None
         ),
         "baf_rule": rule(entry) if rule is not None else None,
+        "generic": mt.is_generic(entry),
+        "baf_name_id": mt.baf_name_id(entry),
     }
 
 

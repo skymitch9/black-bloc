@@ -136,6 +136,8 @@ class Policy(NamedTuple):
     couch_on: bool = False
 
     def plain(self, user_id: Any) -> bool:
+        if mt.is_generic(user_id):
+            return True
         answer = (self.mentions or {}).get(int(user_id))
         if answer is None:
             return not self.mention_default
@@ -684,6 +686,8 @@ def moves(marathon_id: Any, row: Any, found: Policy, labels: dict[str, str]) -> 
         return ()
     made: list[Move] = []
     for one in baf_on(row):
+        if mt.is_generic(one):
+            continue
         name = str(one.get("name") or one["user_id"])
         for to in (run_move(found, row, one),):
             made.append(
@@ -740,6 +744,8 @@ def state_lines(row: Any, found: Policy, words: dict[str, str], *, only: Any = N
         return []
     lines = []
     for one in baf_on(row):
+        if mt.is_generic(one):
+            continue
         if only is not None and int(one["user_id"]) != int(only):
             continue
         said = verdict(found, row, one["user_id"], one["role"])
