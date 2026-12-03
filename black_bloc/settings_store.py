@@ -9512,8 +9512,8 @@ MARATHON_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
         "it is there only while the name is counted that way",
     ),
     MARATHON_PEOPLE_BAF_NAME_CONFIRM_KEY: (
-        "Count **{runner}** as BaF? That is {runs} runs on {marathons} marathons ahead, each "
-        "posted as a member's run is.",
+        "Count **{runner}** as BaF on every schedule, with no member? Runs ahead: {runs} · "
+        "Marathons: {marathons}",
         ("runner", "runs", "marathons"),
         "the question before a schedule name counts as BaF with no member, on the People view "
         "and the site's People card. It takes {runner} {runs} {marathons}: the upcoming or live "

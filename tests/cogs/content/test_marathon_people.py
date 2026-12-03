@@ -624,8 +624,7 @@ async def test_count_as_baf_asks_first_with_what_it_reaches_and_back_writes_noth
 
     question = asked.edits[-1]["embed"].fields[-1].value
     assert question == (
-        "Count **TheKing** as BaF? That is 1 runs on 1 marathons ahead, each posted as a "
-        "member's run is."
+        "Count **TheKing** as BaF on every schedule, with no member? Runs ahead: 1 · Marathons: 1"
     )
     yes, back = [one for one in asked.view.children if isinstance(one, ConfirmButton)]
     assert (yes.label, back.label) == ("Count it", "Back")
@@ -651,7 +650,7 @@ async def test_the_question_says_zero_when_no_run_ahead_has_the_name(bot, cog): 
     marathon = await get_marathon(bot.db, GUILD, (await added(bot))["id"])
     found = await preview_baf_name(bot, bot.guild, marathon, " Nobody  At All ")
     assert found.ok and found.value == {"runner_name": "Nobody At All", "runs": 0, "marathons": 0}
-    assert "That is 0 runs on 0 marathons ahead" in found.message
+    assert found.message.endswith("Runs ahead: 0 · Marathons: 0")
     assert await cogmod.baf_names_of(bot.db, GUILD) == []
 
 

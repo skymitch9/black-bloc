@@ -331,7 +331,7 @@ async def test_the_preview_counts_what_marking_would_reach_and_writes_and_posts_
     shown = await names.preview_baf_name(bot, bot.guild, marathon, CREW)
 
     assert shown.ok and shown.value == {"runner_name": CREW, "runs": 3, "marathons": 2}
-    assert "3 runs on 2 marathons" in shown.message
+    assert "Runs ahead: 3 · Marathons: 2" in shown.message
     assert said == [] and await kinds(bot.db) == before and await baf_names_of(bot.db, GUILD) == []
     assert (await people_of(bot, marathon, "Pre-show"))[0]["user_id"] is None
     odd = await names.preview_baf_name(bot, bot.guild, marathon, 5)

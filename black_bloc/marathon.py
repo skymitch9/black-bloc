@@ -152,8 +152,9 @@ BAF_NAME_MATCHED = (
     "name a person, use Link."
 )
 PAIRED_MARK_STAYS = (
-    " **{runner}** still counts as " + BAF + " with no member wherever no pairing decides it; "
-    "Stop counting as " + BAF + " is beside it in the People view's counted names."
+    " **{runner}** stays on the list of names counted as "
+    + BAF
+    + " with no member, and counts wherever no member matches it."
 )
 UNPAIRED_MARK_BACK = (
     " **{runner}** counts as " + BAF + " with no member again wherever no member matches it."

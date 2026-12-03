@@ -2041,8 +2041,8 @@ async def test_the_site_previews_a_mark_in_the_confirms_words_and_writes_nothing
         "runs": 1,
         "marathons": 1,
         "ask": True,
-        "said": "Count **Interview Crew** as BaF? That is 1 runs on 1 marathons ahead, each "
-        "posted as a member's run is.",
+        "said": "Count **Interview Crew** as BaF on every schedule, with no member? "
+        "Runs ahead: 1 · Marathons: 1",
     }
     assert await wf.kinds_in(web.db) == before
     assert client.get(f"/api/marathons/{marathon_id}").json()["ours"] == 1
@@ -2066,7 +2066,7 @@ async def test_the_marked_names_are_listed_say_when_a_pairing_decides_and_an_ope
         json={"runner_name": "Loner", "user_id": str(SKY), "everywhere": True},
     )
     assert paired.status_code == 200
-    assert "still counts as BaF with no member" in paired.json()["message"]
+    assert "stays on the list of names counted as BaF with no member" in paired.json()["message"]
 
     listed = client.get("/api/marathons/baf-names").json()
     rows = {one["runner_name"]: one for one in listed["baf_names"]}
