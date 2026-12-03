@@ -135,7 +135,8 @@ async def set_switch(
 def host_names(guild: Any, block: mhh.Block) -> str:
     names = []
     for one in block.hosts:
-        member = guild.get_member(int(one["user_id"])) if hasattr(guild, "get_member") else None
+        looks = hasattr(guild, "get_member") and not mt.is_generic(one)
+        member = guild.get_member(int(one["user_id"])) if looks else None
         names.append(str(getattr(member, "display_name", "") or "") or str(one["name"]))
     return ", ".join(names)
 

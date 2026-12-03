@@ -50,12 +50,15 @@ async def clash_of(db: Any, guild_id: int, marathon: Any, name: str) -> Any:
 
 
 async def rematch_everywhere(bot: Any, guild: Any, marathon: Any, actor: Any) -> None:
-    """As an everywhere pairing's Twitch fix does: this marathon, then every other active one."""
+    """This marathon as a pairing does, then every other active one still ahead."""
     cog = cog_of(bot)
     async with cog.lock(marathon["id"]):
         await rematched(bot, guild, marathon, actor)
+    now = cog.clock()
     for other in await list_marathons(bot.db, guild.id):
         if int(other["id"]) == int(marathon["id"]) or not other["active"]:
+            continue
+        if mt.is_over(other, now):
             continue
         async with cog.lock(other["id"]):
             await rematched(bot, guild, other, actor)

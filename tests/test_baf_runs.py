@@ -981,3 +981,21 @@ async def test_a_folded_run_keeps_the_games_genres_and_developer(bot):
     assert (rows[0]["genre"], rows[0]["developer"]) == ("2D platformer, Action adventure", "Rare")
     game = next(one for one in runs.games(await runs.view(bot, bot.guild)) if one["game"] == DKC2)
     assert game["times"] == 1 and game["genre_families"] == ["platformer", "adventure"]
+
+
+def test_a_baf_name_on_a_tracked_run_counts_and_is_written_by_name_with_no_member():
+    from black_bloc import baf_runs as br
+
+    people = [
+        {"name": "Back to Black Crew", "part": "runner", "user_id": -4, "baf_name": True},
+        {"name": "Stranger", "part": "runner", "user_id": None},
+    ]
+    counted = br.counted_people(people, ["runner"])
+    assert [one["name"] for one in counted] == ["Back to Black Crew"]
+    (entry,) = br.runner_entries(None, counted)
+    assert entry == {
+        "name": "Back to Black Crew",
+        "user_id": None,
+        "display": "Back to Black Crew",
+        "linked": False,
+    }

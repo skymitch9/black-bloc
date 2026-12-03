@@ -160,3 +160,87 @@ async def test_first_marking_posts_what_an_everywhere_pairing_posts_less_the_men
             "(<t:1799086200:R>) · coming up · <https://twitch.tv/gdq>",
         ),
     ]
+
+
+async def test_a_baf_name_hosting_with_events_and_host_posts_on_writes_no_stand_in_anywhere(
+    bot, cog, monkeypatch
+):
+    said: list[str] = []
+    asked: list[int] = []
+    sent, edited = FakeChannel.send, FakeMessage.edit
+
+    async def send(self, content=None, **kwargs):
+        said.append(str(content or "") + str(getattr(kwargs.get("embed"), "description", "")))
+        return await sent(self, content, **kwargs)
+
+    async def edit(self, content=None, **kwargs):
+        said.append(str(content or "") + str(getattr(kwargs.get("embed"), "description", "")))
+        return await edited(self, content, **kwargs)
+
+    monkeypatch.setattr(FakeChannel, "send", send)
+    monkeypatch.setattr(FakeMessage, "edit", edit)
+    monkeypatch.setattr(bot.guild, "get_member", lambda user_id: asked.append(int(user_id)))
+    for key, value in (
+        ("marathon_match_hosts", True),
+        ("marathon_hosts_count_as_ours", True),
+        ("marathon_host_announcements_default", True),
+        ("marathon_couch_announcements", True),
+        ("marathon_event_mode_default", "both"),
+        ("marathon_thread_reminders", True),
+        ("marathon_reminder_minutes", "60, 15"),
+    ):
+        await bot.store.set(GUILD, key, value)
+    cog.client.runs_given = [
+        a_run(3, 20, game="Pre-show", people=(("Nobody", None, "runner"), (CREW, None, "host"))),
+        a_run(4, 80, game="Day 1 end", people=((CREW, None, "host"), (CREW, None, "commentator"))),
+    ]
+    marathon = await ready(bot, cog)
+
+    done = await names.mark_baf_name(bot, bot.guild, FakeActor(), marathon, CREW)
+    assert done.ok, done.message
+    for minutes in (0, 6, 21, 66, 81, 300):
+        cog.clock = lambda minutes=minutes: NOW + timedelta(minutes=minutes)
+        await follow(bot, cog, marathon)
+
+    assert any(CREW in one for one in said)
+    assert not [one for one in said if "<@-" in one]
+    assert [one for one in asked if one < 0] == []
+    cur = await bot.db.conn.execute("SELECT kind FROM action_log WHERE target_id < 0")
+    assert [row["kind"] for row in await cur.fetchall()] == []
+    cur = await bot.db.conn.execute("SELECT title, description FROM events")
+    events = [tuple(row) for row in await cur.fetchall()]
+    assert events and not [one for one in events if "<@-" in str(one)]
+    assert any(CREW in str(one) for one in events)
+
+
+async def test_marking_reaches_the_active_marathons_still_ahead_and_leaves_one_that_is_over(
+    bot, cog, monkeypatch
+):
+    cog.client.runs_given = list(CREW_RUNS)
+    marathon = await ready(bot, cog)
+    cog.client.runs_given = [a_run(9, -600, game="Old show", people=((CREW, "gdq", "runner"),))]
+    over = await create_marathon(bot, bot.guild, FakeActor(), name="Over", url=URL + "?over")
+    assert over.ok, over.message
+    await follow(bot, cog, over.value)
+    cog.client.runs_given = [a_run(8, 600, game="Found show", people=((CREW, "gdq", "runner"),))]
+    found = await create_marathon(bot, bot.guild, FakeActor(), name="Found", url=URL + "?found")
+    assert found.ok, found.message
+    await follow(bot, cog, found.value)
+    said: list[str] = []
+    sent = FakeChannel.send
+
+    async def send(self, content=None, **kwargs):
+        said.append(str(content or ""))
+        return await sent(self, content, **kwargs)
+
+    monkeypatch.setattr(FakeChannel, "send", send)
+
+    done = await names.mark_baf_name(bot, bot.guild, FakeActor(), marathon, CREW)
+
+    assert done.ok, done.message
+    assert (await people_of(bot, over.value, "Old show"))[0]["user_id"] is None
+    assert mt.is_generic((await people_of(bot, found.value, "Found show"))[0])
+    assert len(said) == 3 and not [one for one in said if "Found show" in one]
+    cog.clock = lambda: NOW + timedelta(minutes=5)
+    await follow(bot, cog, found.value)
+    assert said[3:] == []
