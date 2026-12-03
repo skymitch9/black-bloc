@@ -12933,8 +12933,8 @@ RAIDTRAIN_RESIZE_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
         "the refusal of a longer train whose times cannot be read. It takes {title}",
     ),
     RAIDTRAIN_RESIZE_NOT_ALLOWED_KEY: (
-        "Only staff, organizers or {starter}, who started **{title}**, can change how many slots it "
-        "has, so nothing changed.",
+        "Only staff, organizers or {starter}, who started **{title}**, can change how many slots "
+        "it has, so nothing changed.",
         ("starter", "title"),
         "the refusal of anyone else who presses the button. It takes {starter} {title}",
     ),
