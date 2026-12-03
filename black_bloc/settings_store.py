@@ -8202,7 +8202,7 @@ MARATHON_SETTINGS: dict[str, tuple[str, Any, str]] = {
         [],
         "roles that outrank marathon_optout_role_ids: a member wearing one of these is not left "
         "out of BaF by an opt-out role (the member rule still applies). Blank turns the rule "
-        "off. none by default",
+        "off. Changed on the website only. none by default",
     ),
     MARATHON_HOST_HIGHLIGHTS_KEY: (
         "bool",
