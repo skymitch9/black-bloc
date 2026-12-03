@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from dataclasses import dataclass, field
 from typing import Any
@@ -146,8 +147,27 @@ def our_titles(bot: Any, guild_id: int) -> tuple[str, str]:
     return (prompt_title(bot, guild_id), STREAMER_PROMPT_TITLE)
 
 
-def ours(prompt: Any, titles: tuple[str, str]) -> bool:
+def ours(prompt: Any, titles: Any) -> bool:
     return str(getattr(prompt, "title", "")) in titles
+
+
+async def written(bot: Any, guild_id: int) -> tuple[str, ...] | None:
+    """The titles Black Bloc's last write left on the screen, off its own log row; None: never."""
+    if not getattr(bot.db, "is_connected", False):
+        return None
+    cur = await bot.db.conn.execute(
+        "SELECT details FROM action_log WHERE guild_id = ? AND kind LIKE ? "
+        "ORDER BY id DESC LIMIT 1",
+        (int(guild_id), f"%{SYNCED}"),
+    )
+    row = await cur.fetchone()
+    if row is None:
+        return None
+    try:
+        found = json.loads(row["details"] or "{}")
+    except ValueError:
+        return None
+    return tuple(str(one) for one in found.get("prompts") or ())
 
 
 def feed_options(bot: Any, guild: Any) -> tuple[tuple[str, tuple[int, ...], str], ...]:
@@ -279,7 +299,7 @@ async def _reconcile(bot: Any, guild: Any, *, by: int | None, via: str, asked: b
     if members.switched_on(bot, guild.id):
         return await keep_off(bot, guild, by=by, via=via, asked=asked)
     wanted, more = await wanted_prompts(bot, guild)
-    titles = our_titles(bot, guild.id)
+    titles = frozenset((*our_titles(bot, guild.id), *(await written(bot, guild.id) or ())))
     try:
         current = await guild.onboarding()
     except Exception as exc:
@@ -332,7 +352,7 @@ async def _reconcile(bot: Any, guild: Any, *, by: int | None, via: str, asked: b
 async def keep_off(bot: Any, guild: Any, *, by: int | None, via: str, asked: bool) -> Result:
     """Members only: Black Bloc's own prompts come off the screen; nobody else's are touched."""
     said = members.onboarding_line(bot, guild.id)
-    titles = our_titles(bot, guild.id)
+    titles = frozenset(await written(bot, guild.id) or ())
     try:
         current = await guild.onboarding()
     except Exception as exc:

@@ -605,3 +605,71 @@ async def test_with_the_switch_off_the_first_refusal_reads_exactly_as_before(bot
         "reason": "RuntimeError: Missing Permissions",
     }
     assert "empty" not in await details(bot.db, "pings.onboarding_failed")
+
+
+# --- a prompt is Black Bloc's because Black Bloc wrote it ----------------------------------------
+
+
+def titles_on(guild):
+    return [str(one.title) for one in guild.prompts]
+
+
+async def test_a_renamed_prompt_title_replaces_the_old_prompt_instead_of_orphaning_it(
+    bot, streamer
+):
+    await a_synced_screen(bot, streamer)
+    await bot.store.set(GUILD, pings.ONBOARDING_TITLE_KEY, "Pings?")
+
+    result = await onboarding.reconcile(bot, bot.guild, by=STAFF)
+
+    assert result.wrote
+    assert titles_on(bot.guild) == [
+        "Where are you from?",
+        "Pings?",
+        onboarding.STREAMER_PROMPT_TITLE,
+    ]
+
+
+async def test_members_only_takes_off_a_prompt_written_under_an_old_title(bot, streamer):
+    await a_synced_screen(bot, streamer)
+    await bot.store.set(GUILD, pings.ONBOARDING_TITLE_KEY, "Pings?")
+    await bot.store.set(GUILD, "pings_member_only", True)
+
+    result = await onboarding.reconcile(bot, bot.guild, by=STAFF)
+
+    assert result.wrote and titles_on(bot.guild) == ["Where are you from?"]
+
+
+async def test_members_only_never_deletes_a_staff_prompt_black_bloc_never_wrote(bot):
+    bot.guild.prompts = [a_foreign_prompt(PINGS_ONBOARDING_TITLE)]
+    await pings.setup_events_role(bot, bot.guild, by=STAFF)
+    await bot.store.set(GUILD, "pings_member_only", True)
+
+    result = await onboarding.reconcile(bot, bot.guild, by=STAFF, asked=True)
+
+    assert result.wrote is False and bot.guild.writes == []
+    assert titles_on(bot.guild) == [PINGS_ONBOARDING_TITLE] and result.foreign == 1
+
+
+async def test_what_black_bloc_last_wrote_comes_off_its_own_log_row(bot, streamer):
+    assert await onboarding.written(bot, GUILD) is None
+
+    await a_synced_screen(bot, streamer)
+    assert await onboarding.written(bot, GUILD) == (
+        PINGS_ONBOARDING_TITLE,
+        onboarding.STREAMER_PROMPT_TITLE,
+    )
+
+    await bot.store.set(GUILD, "pings_member_only", True)
+    await onboarding.reconcile(bot, bot.guild, by=STAFF)
+    assert await onboarding.written(bot, GUILD) == ()
+
+
+async def test_with_the_switch_off_and_no_rename_ownership_is_exactly_as_before(bot):
+    bot.guild.prompts = [a_foreign_prompt(PINGS_ONBOARDING_TITLE)]
+    await pings.setup_events_role(bot, bot.guild, by=STAFF)
+
+    result = await onboarding.reconcile(bot, bot.guild, by=STAFF)
+
+    assert result.wrote and result.foreign == 0
+    assert titles_on(bot.guild) == [PINGS_ONBOARDING_TITLE]
