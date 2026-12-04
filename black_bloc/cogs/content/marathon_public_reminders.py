@@ -67,7 +67,7 @@ def reminder_text(
 
 async def public_url(bot: Any, marathon: Any, row: Any, people: Any, url: str | None) -> str | None:
     """The staff copy's link, unless an opt-out changed whose stream stands for the run."""
-    if url and [int(one["user_id"]) for one in people] != mt.member_ids(row):
+    if url and [int(one["user_id"]) for one in people] != mt.ours_ids(row):
         return mt.run_url(
             row, await channel_login(bot, marathon), marathon["schedule_url"], people=people
         )

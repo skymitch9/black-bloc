@@ -585,7 +585,7 @@ async def follow_opt(
     changed = False
     for row in await runs_of(bot.db, marathon["id"]):
         was = named_on(row)
-        on = set(mt.member_ids(row)) | set(ma.ids_of(was) or ())
+        on = set(mt.ours_ids(row)) | set(ma.ids_of(was) or ())
         if not mp.message_id(row) or not wanted & on:
             continue
         still = people_for(bot, guild, marathon, row, standing=True, recorded=was, moved=wanted)

@@ -262,7 +262,7 @@ def runner_entries(guild: Any, people: list[dict[str, Any]]) -> list[dict[str, A
     found: list[dict[str, Any]] = []
     for one in people:
         source = clean(one.get("name"))
-        user_id = one.get("user_id")
+        user_id = None if mt.is_generic(one) else one.get("user_id")
         shown = display_of(guild, user_id, source) if user_id else source
         found.append(
             {

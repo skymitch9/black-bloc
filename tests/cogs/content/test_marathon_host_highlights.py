@@ -628,3 +628,56 @@ async def test_a_host_blocks_heads_up_carries_no_marathon_role_on_a_baf_event_da
     assert (logged["pinged"], logged["roles"]) == (False, [])
     assert (logged["marathon_role"], logged["marathon_role_reason"]) == (None, "baf_event_day")
     assert logged["baf_event_day"]
+
+
+CREW = "Back to Black Crew"
+CREW_HOSTED = [
+    a_run(1, 60, game="Titanfall 2", people=(("clipboard", "cb", "runner"), (CREW, None, "host"))),
+    a_run(2, 145, game="VHOLUME", people=(("sorbet", "ts", "runner"), (CREW, None, "host"))),
+]
+
+
+@pytest.mark.parametrize("how", ["pair", "mark"])
+async def test_taking_a_host_back_and_giving_it_again_reclaims_the_highlight_record(bot, cog, how):
+    from black_bloc.cogs.content import marathon_baf_names as names
+    from black_bloc.cogs.content.marathon import pairings_of, unpair_runner
+
+    threading(bot, SHOW_ROOM)
+    await bot.store.set(GUILD, "marathon_host_announcements_default", True)
+    await bot.store.set(GUILD, "events_announce_channel_id", SHOW_ROOM)
+    await bot.store.set(GUILD, "marathon_track_makes_thread", True)
+    cog.client.runs_given = list(CREW_HOSTED)
+    made = await create_marathon(bot, bot.guild, FakeActor(), name="Hidden Heroes", url=URL)
+    assert (await inbox.track(bot, bot.guild, FakeActor(), made.value)).ok
+    await update_marathon(bot.db, made.value["id"], public_highlight=1)
+    marathon = await get_marathon(bot.db, GUILD, made.value["id"])
+
+    async def give():
+        if how == "pair":
+            done = await pair_runner(
+                bot, bot.guild, FakeActor(), marathon, CREW, ANARCHY, everywhere=True
+            )
+        else:
+            done = await names.mark_baf_name(bot, bot.guild, FakeActor(), marathon, CREW)
+        assert done.ok, done.message
+
+    async def take():
+        if how == "pair":
+            (pairing,) = await pairings_of(bot.db, GUILD)
+            done = await unpair_runner(bot, bot.guild, FakeActor(), marathon, pairing)
+        else:
+            done = await names.unmark_by_name(bot, bot.guild, FakeActor(), marathon, CREW)
+        assert done.ok, done.message
+
+    bot.guild.get_member = lambda user_id: None
+    await give()
+    await tick_at(bot, cog, marathon, 61)
+    assert (await kinds(bot.db)).count("marathon.host_highlight_posted") == 1
+    await take()
+    await tick_at(bot, cog, marathon, 70)
+    await give()
+    await walk(bot, cog, marathon, [80, 150])
+
+    assert (await kinds(bot.db)).count("marathon.host_highlight_posted") == 1
+    records = mhh.records(await get_marathon(bot.db, GUILD, marathon["id"]))
+    assert len(records) == 1 and records[0]["tried"]

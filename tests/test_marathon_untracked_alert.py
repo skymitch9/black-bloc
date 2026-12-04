@@ -94,3 +94,9 @@ def test_the_fields_and_details():
         "baf_runners": 1,
         "baf_hosts": 1,
     }
+
+
+def test_a_baf_name_is_named_as_written_never_as_a_mention():
+    crew = {"name": "Back to Black Crew", "part": "runner", "user_id": -4}
+    said = ua.who_of([run(crew, person(9))], "{} running".format, "{} hosting".format)
+    assert said == "Back to Black Crew running, <@9> running"

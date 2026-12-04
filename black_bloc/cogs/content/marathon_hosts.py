@@ -135,7 +135,8 @@ async def set_switch(
 def host_names(guild: Any, block: mhh.Block) -> str:
     names = []
     for one in block.hosts:
-        member = guild.get_member(int(one["user_id"])) if hasattr(guild, "get_member") else None
+        looks = hasattr(guild, "get_member") and not mt.is_generic(one)
+        member = guild.get_member(int(one["user_id"])) if looks else None
         names.append(str(getattr(member, "display_name", "") or "") or str(one["name"]))
     return ", ".join(names)
 
@@ -165,10 +166,14 @@ async def host_fields(bot: Any, guild: Any, marathon: Any, block: mhh.Block) -> 
     )
 
 
+def members_of(record: dict[str, Any]) -> list[int]:
+    return [one for one in record["hosts"] if not mt.is_generic(one)]
+
+
 def details_of(marathon: Any, record: dict[str, Any], **extra: Any) -> dict[str, Any]:
     return {
         "marathon_id": marathon["id"],
-        "members": list(record["hosts"]),
+        "members": members_of(record),
         "runs": list(record["runs"]),
     } | extra
 
@@ -229,7 +234,7 @@ async def _make(
         guild,
         kind_via("marathon.host_event_made", via),
         actor=actor,
-        target=block.user_ids[0],
+        target=next(iter(block.member_ids), None),
         details=details_of(
             marathon,
             record,
@@ -314,7 +319,7 @@ async def _cancelled(
 
     event_id = record["event_id"]
     cancelled, trouble = await call_off(bot, guild, event_id, reason, actor=actor, via=via)
-    target = record["hosts"][0] if record["hosts"] else None
+    target = next(iter(members_of(record)), None)
     if not cancelled:
         if trouble:
             await log_action(

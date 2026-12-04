@@ -293,3 +293,47 @@ async def test_no_channel_at_all_logs_and_the_thread_copy_still_posts(bot, cog, 
 
     assert len(reminders_in(the_thread(bot))) == 1
     assert (await details_of(bot.db, "marathon.public_reminder_failed"))["reason"] == "no_channel"
+
+
+async def test_a_baf_name_walks_every_mark_live_and_done_written_as_the_schedule_has_it(
+    bot, cog, monkeypatch
+):
+    from black_bloc.cogs.content.marathon import insert_baf_name
+    from tests.cogs.content import test_spotlight
+
+    said: list[str] = []
+    sent = test_spotlight.FakeChannel.send
+    edited = test_spotlight.FakeMessage.edit
+
+    async def send(self, content=None, **kwargs):
+        said.append(str(content or "") + str(getattr(kwargs.get("embed"), "description", "")))
+        return await sent(self, content, **kwargs)
+
+    async def edit(self, content=None, **kwargs):
+        said.append(str(content or "") + str(getattr(kwargs.get("embed"), "description", "")))
+        return await edited(self, content, **kwargs)
+
+    asked: list[int] = []
+    monkeypatch.setattr(test_spotlight.FakeChannel, "send", send)
+    monkeypatch.setattr(test_spotlight.FakeMessage, "edit", edit)
+    monkeypatch.setattr(bot.guild, "get_member", lambda user_id: asked.append(int(user_id)))
+    await bot.store.set(GUILD, "marathon_reminder_minutes", "120, 15")
+    await bot.store.set(GUILD, "marathon_thread_reminders", True)
+    await insert_baf_name(bot.db, GUILD, "Back to Black Crew", None)
+    cog.client.runs_given = [
+        a_run(3, 30, game="Super Metroid", people=(("Back to Black Crew", "gdq", "runner"),)),
+    ]
+    marathon = await ready(bot, cog)
+    assert (await run_of(bot, marathon, "Super Metroid"))["people"].count('"user_id": -') == 1
+    for minutes in (0, 15, 31, 95, 300):
+        cog.clock = lambda minutes=minutes: NOW + timedelta(minutes=minutes)
+        await follow(bot, cog, marathon)
+    await highlighted(bot, cog, marathon)
+
+    assert said and any("Back to Black Crew" in one for one in said)
+    assert not [one for one in said if "<@-" in one]
+    assert reminders_in(bot.guild.channels[CHANNEL])
+    assert [one for one in asked if one < 0] == []
+    cur = await bot.db.conn.execute("SELECT kind, target_id FROM action_log WHERE target_id < 0")
+    assert [tuple(row) for row in await cur.fetchall()] == []
+    assert (await run_of(bot, marathon, "Super Metroid"))["state"] == "done"

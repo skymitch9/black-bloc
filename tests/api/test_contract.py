@@ -52,7 +52,13 @@ from black_bloc.cogs.community.polls import (
 from black_bloc.cogs.community.role_menus import add_option, create_menu, get_menu
 from black_bloc.cogs.community.tempvoice import add_channel
 from black_bloc.cogs.content.golive import set_link, start_session
-from black_bloc.cogs.content.marathon import Marathons, create_marathon, runs_of, upsert_pairing
+from black_bloc.cogs.content.marathon import (
+    Marathons,
+    create_marathon,
+    insert_baf_name,
+    runs_of,
+    upsert_pairing,
+)
 from black_bloc.cogs.content.marathon_feeds import insert_feed
 from black_bloc.cogs.content.marathon_people import spotlight_runner
 from black_bloc.cogs.content.raidtrain import create_train
@@ -849,6 +855,7 @@ async def seed_world(client, web, guild, wf) -> dict:
     # Opt-out: Interview Crew hosts Blaster Master and is paired (hosts are always found) — so
     # both opt-out moves reach a BaF person and answer 200 in words.
     await upsert_pairing(db, guild_id, marathon_id, "Interview Crew", HOST_MEMBER_ID, 7)
+    marathon_baf_name_id, _ = await insert_baf_name(db, guild_id, "Generic Crew", 7)
     # Request #17: a menu that ends with this marathon and holds an earlier end, so the drawer's
     # Roles ending line has a row and Use the earlier end reaches a held menu.
     held_menu = await create_menu(db, guild_id, "btb-2027", "Back to Black 2027", None, "staff")
@@ -1150,6 +1157,7 @@ async def seed_world(client, web, guild, wf) -> dict:
         "free_marathon_id": str(marathon_over_id),
         "marathon_run_id": str(marathon_run_id),
         "marathon_pairing_id": str(marathon_pairing_id),
+        "marathon_baf_name_id": str(marathon_baf_name_id),
         "marathon_over_id": str(marathon_over_id),
         "marathon_bare_id": str(marathon_id),
         "marathon_retimed_id": str(marathon_id),

@@ -235,6 +235,13 @@ test('a slot draws the People view’s set in its order, and the tracker and Sho
   );
   assert.deepEqual(slotMoves({ login: 'x', channel_id: 3, looks_like: { user_id: '7', username: 'x' } }, { name: 'X' }), ['link', 'link_near', 'on_golive']);
   assert.deepEqual(slotMoves({}, { name: 'Nobody' }), ['link']);
+  assert.deepEqual(slotMoves({ key: 'crew', name: 'Crew' }, { name: 'Crew' }), ['link', 'baf_name']);
+  assert.deepEqual(
+    slotMoves({ key: 'crew', name: 'Crew', generic: true, baf_name_id: 3, user_id: null, member: false }, { name: 'Crew', generic: true }),
+    ['link', 'unbaf_name'],
+  );
+  assert.ok(!slotMoves(baf, person).includes('baf_name'));
+  assert.ok(!slotMoves({ key: 'quietkid', login: 'q', baf_rule: { state: 'role' } }, { name: 'QuietKid' }).includes('baf_name'));
   assert.deepEqual(slotMoves(baf, person, { archived: true }), []);
   assert.deepEqual(slotMoves({ login: 'quietkid_tv', baf_rule: { state: 'role' } }, { name: 'QuietKid' }), ['baf_rule', 'spotlight']);
   assert.deepEqual(

@@ -560,7 +560,181 @@ def test_every_people_view_label_is_a_settings_key():
         people.LINK_NEAR,
         people.TWITCH,
         people.BACK,
+        people.BAF_NAME,
+        people.UNBAF_NAME,
     }
     said = {key: settings_store.MARATHON_WORDS[key][0] for key in people.LABEL_KEYS.values()}
     assert said[people.LABEL_KEYS[people.SPOTLIGHT]] == "Spotlight their channel…"
     assert said[people.LABEL_KEYS[people.UNSPOTLIGHT]] == "Stop spotlighting their channel"
+
+
+async def test_a_name_nobody_matched_can_count_as_baf_with_no_member_and_be_taken_back(bot, cog):  # noqa: F811
+    marathon = await added(bot)
+    race = await run_named(bot, marathon, "Super Mario 64")
+    marked, unmarked = "Count as BaF, no member", "Stop counting as BaF"
+
+    async def slot(person):
+        return await people.build_people(
+            bot, bot.guild, FakeActor(), marathon["id"], run_id=race["id"], person=person
+        )
+
+    _, view = await slot("Sky")
+    assert marked not in labels_of(view) and unmarked not in labels_of(view)
+    _, view = await slot("TheKing")
+    assert marked in labels_of(view) and unmarked not in labels_of(view)
+
+    interaction = FakeInteraction(bot, FakeActor(), bot.guild)
+    await people.people_move(
+        interaction, view, people.doing_for(people.BAF_NAME, "TheKing", race["id"], None)
+    )
+    assert interaction.sent == mt.BAF_NAME_MARKED.format(runner="TheKing")
+    state = await state_of(bot, marathon)
+    king = next(one for one in state["baf"] if one["name"] == "TheKing")
+    assert mt.is_generic(king) and king["matched_by"] == mp.BY_GENERIC
+    assert (await details_of(bot.db, "marathon.baf_name_marked"))["runner"] == "TheKing"
+
+    embed, view = await slot("TheKing")
+    assert unmarked in labels_of(view) and marked not in labels_of(view)
+    moves = {one.action for one in view.children if isinstance(one, people.PeopleMove)}
+    assert not moves & {people.OPT_OUT, people.OPT_IN, people.MENTION, people.RUN_ANSWER}
+    assert "**TheKing** (" in embed.description and "<@-" not in embed.description
+    member_embed, _ = await people.build_people(bot, bot.guild, Member(42), marathon["id"])
+    assert "**TheKing**" in member_embed.description and "<@-" not in member_embed.description
+
+    await people.people_move(
+        interaction, view, people.doing_for(people.UNBAF_NAME, "TheKing", race["id"], None)
+    )
+    assert interaction.sent == mt.BAF_NAME_UNMARKED.format(runner="theking")
+    assert "TheKing" not in names((await state_of(bot, marathon))["baf"])
+
+
+async def test_count_as_baf_asks_first_with_what_it_reaches_and_back_writes_nothing(bot, cog):  # noqa: F811
+    from black_bloc.panels import ConfirmButton
+
+    marathon = await added(bot)
+    race = await run_named(bot, marathon, "Super Mario 64")
+    _, view = await people.build_people(
+        bot, bot.guild, FakeActor(), marathon["id"], run_id=race["id"], person="TheKing"
+    )
+    (mark,) = [one for one in view.children if getattr(one, "action", None) == people.BAF_NAME]
+    before = await kinds(bot.db)
+
+    asked = FakeInteraction(bot, FakeActor(), bot.guild)
+    await mark.callback(asked)
+
+    question = asked.edits[-1]["embed"].fields[-1].value
+    assert question == (
+        "Count **TheKing** as BaF on every schedule, with no member? Runs ahead: 1 · Marathons: 1"
+    )
+    yes, back = [one for one in asked.view.children if isinstance(one, ConfirmButton)]
+    assert (yes.label, back.label) == ("Count it", "Back")
+    assert await cogmod.baf_names_of(bot.db, GUILD) == [] and await kinds(bot.db) == before
+    assert "TheKing" in names((await state_of(bot, marathon))["others"])
+
+    backed = FakeInteraction(bot, FakeActor(), bot.guild)
+    await back.callback(backed)
+    assert await cogmod.baf_names_of(bot.db, GUILD) == [] and await kinds(bot.db) == before
+    assert any(getattr(one, "action", None) == people.BAF_NAME for one in backed.view.children)
+
+    pressed = FakeInteraction(bot, FakeActor(), bot.guild)
+    await yes.callback(pressed)
+    assert pressed.sent == mt.BAF_NAME_MARKED.format(runner="TheKing")
+    king = next(one for one in (await state_of(bot, marathon))["baf"] if one["name"] == "TheKing")
+    assert mt.is_generic(king)
+    assert (await kinds(bot.db)).count("marathon.baf_name_marked") == 1
+
+
+async def test_the_question_says_zero_when_no_run_ahead_has_the_name(bot, cog):  # noqa: F811
+    from black_bloc.cogs.content.marathon_baf_names import preview_baf_name
+
+    marathon = await get_marathon(bot.db, GUILD, (await added(bot))["id"])
+    found = await preview_baf_name(bot, bot.guild, marathon, " Nobody  At All ")
+    assert found.ok and found.value == {"runner_name": "Nobody At All", "runs": 0, "marathons": 0}
+    assert found.message.endswith("Runs ahead: 0 · Marathons: 0")
+    assert await cogmod.baf_names_of(bot.db, GUILD) == []
+
+
+async def test_the_staff_view_lists_the_marked_names_and_stops_one_from_the_list(bot, cog):  # noqa: F811
+    from black_bloc.cogs.content.marathon_baf_names import mark_baf_name
+
+    marathon = await get_marathon(bot.db, GUILD, (await added(bot))["id"])
+    for name in ("TheKing", "Loner"):
+        assert (await mark_baf_name(bot, bot.guild, FakeActor(), marathon, name)).ok
+    paired = await cogmod.pair_runner(bot, bot.guild, FakeActor(), marathon, "Loner", PEAS)
+    stays = mt.PAIRED_MARK_STAYS.format(runner="Loner")
+    assert paired.message == mt.PAIRED.format(runner="Loner", member=f"<@{PEAS}>") + stays
+
+    embed, view = await people.build_people(bot, bot.guild, FakeActor(), marathon["id"])
+    assert (
+        f"**Counted as BaF, no member** — **loner** (the pairing to <@{PEAS}> decides), **theking**"
+        in embed.description
+    )
+    (pick,) = [one for one in view.children if isinstance(one, people.MarkedPick)]
+    assert pick.placeholder == "Stop counting as BaF"
+    assert [one.label for one in pick.options] == ["loner", "theking"]
+    bot.store.is_staff = lambda member: getattr(member, "id", None) != 42
+    member_embed, member_view = await people.build_people(
+        bot, bot.guild, Member(42), marathon["id"]
+    )
+    assert "Counted as BaF" not in member_embed.description
+    assert not [one for one in member_view.children if isinstance(one, people.MarkedPick)]
+
+    pick._values = [pick.options[1].value]
+    pressed = FakeInteraction(bot, FakeActor(), bot.guild)
+    await pick.callback(pressed)
+    assert pressed.sent == mt.BAF_NAME_UNMARKED.format(runner="theking")
+    assert [row["runner_name"] for row in await cogmod.baf_names_of(bot.db, GUILD)] == ["loner"]
+
+    pairing = await cogmod.pairing_by_id(bot.db, GUILD, paired.value)
+    undone = await cogmod.unpair_runner(bot, bot.guild, FakeActor(), marathon, pairing)
+    assert undone.message.endswith(mt.UNPAIRED_MARK_BACK.format(runner="loner"))
+
+
+async def test_the_count_as_baf_card_clips_a_long_question_and_long_labels(bot, cog):  # noqa: F811
+    from black_bloc.panels import ConfirmButton
+
+    marathon = await added(bot)
+    race = await run_named(bot, marathon, "Super Mario 64")
+    await bot.store.set(GUILD, "marathon_people_baf_name_confirm", "{runner} " + "x" * 1500)
+    await bot.store.set(GUILD, "marathon_people_button_baf_name_yes", "y" * 200)
+    await bot.store.set(GUILD, "marathon_people_button_back", "b" * 200)
+    _, view = await people.build_people(
+        bot, bot.guild, FakeActor(), marathon["id"], run_id=race["id"], person="TheKing"
+    )
+    (mark,) = [one for one in view.children if getattr(one, "action", None) == people.BAF_NAME]
+
+    asked = FakeInteraction(bot, FakeActor(), bot.guild)
+    await mark.callback(asked)
+
+    question = asked.edits[-1]["embed"].fields[-1].value
+    assert len(question) == 1024 and question.startswith("TheKing xxx")
+    yes, back = [one for one in asked.view.children if isinstance(one, ConfirmButton)]
+    assert (yes.label, back.label) == ("y" * 80, "b" * 80)
+
+
+async def test_twenty_six_marked_names_say_the_rest_are_on_the_site(bot, cog):  # noqa: F811
+    from black_bloc.cogs.content.marathon_baf_names import mark_baf_name
+
+    marathon = await get_marathon(bot.db, GUILD, (await added(bot))["id"])
+    for index in range(26):
+        assert (await mark_baf_name(bot, bot.guild, FakeActor(), marathon, f"Name {index:02}")).ok
+
+    _, view = await people.build_people(bot, bot.guild, FakeActor(), marathon["id"])
+    (pick,) = [one for one in view.children if isinstance(one, people.MarkedPick)]
+    assert len(pick.options) == mp.SELECT_CAP
+    assert pick.placeholder == "25 of 26 — the rest are on the site"
+
+
+async def test_the_marked_names_list_writes_no_link_and_no_mention(bot, cog):  # noqa: F811
+    from black_bloc.cogs.content.marathon_baf_names import mark_baf_name
+
+    marathon = await get_marathon(bot.db, GUILD, (await added(bot))["id"])
+    for name in ("[Click](https://example.com/x)", "@everyone"):
+        assert (await mark_baf_name(bot, bot.guild, FakeActor(), marathon, name)).ok
+    stored = [row["runner_name"] for row in await cogmod.baf_names_of(bot.db, GUILD)]
+
+    embed, _ = await people.build_people(bot, bot.guild, FakeActor(), marathon["id"])
+    assert "](" not in embed.description and "https://" not in embed.description
+    assert "@everyone" not in embed.description
+    assert "@​everyone" in embed.description
+    assert any("](" in one for one in stored) and "@everyone" in stored

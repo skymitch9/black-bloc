@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, NamedTuple
 
+from . import marathon as mt
 from . import marathon_people as mp
 from .marathon_sources import COMMENTATOR, HOST, RUNNER
 
@@ -40,7 +41,11 @@ def plan_fill(
     held = {(int(user), int(role)) for user, role in assigned or ()}
     lines: list[FillLine] = []
     for part in PARTS:
-        people = [one for one in entries or () if part in (one.get("parts") or ())]
+        people = [
+            one
+            for one in entries or ()
+            if part in (one.get("parts") or ()) and not mt.is_generic(one)
+        ]
         matched = sorted(
             {
                 int(one["user_id"])

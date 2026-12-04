@@ -53,6 +53,11 @@ def names_of(row: Any, people: Any = None) -> str:
     return str(mt._cell(row, "runners_text") or "")
 
 
+def mention_of(row: Any, people: Any = None) -> str:
+    people = mt.ours(mt.people_of(row)) if people is None else list(people)
+    return ", ".join(mt.BAF if mt.is_generic(one) else mt.written(one) for one in people)
+
+
 def fields_of(
     row: Any, marathon: Any, words: dict[str, str], *, url: str, unlisted: str, people: Any = None
 ) -> dict[str, Any]:
@@ -60,7 +65,7 @@ def fields_of(
     ours = people is not None or mt.is_ours(row)
     return {
         "runner": names_of(row, people),
-        "mention": base["member"],
+        "mention": mention_of(row, people),
         "game": base["game"],
         "category": base["category"],
         "part": base["part"],

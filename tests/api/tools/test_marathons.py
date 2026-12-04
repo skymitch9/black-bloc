@@ -36,6 +36,10 @@ ROUTES = [
     ("DELETE", "/api/marathons/1/people/somebody/spotlight"),
     ("POST", "/api/marathons/1/people/77/opt-out"),
     ("DELETE", "/api/marathons/1/people/77/opt-out"),
+    ("POST", "/api/marathons/1/baf-names"),
+    ("POST", "/api/marathons/1/baf-names/preview"),
+    ("GET", "/api/marathons/baf-names"),
+    ("DELETE", "/api/marathons/1/baf-names/1"),
     ("POST", "/api/marathons/baf-override/77"),
     ("DELETE", "/api/marathons/baf-override/77"),
     ("POST", "/api/marathons/1/runs/1/shout"),
@@ -1702,6 +1706,9 @@ async def test_the_people_answer_carries_the_people_views_labels_as_the_keys_say
         "unspotlight",
         "opt_out",
         "opt_in",
+        "baf_name",
+        "unbaf_name",
+        "baf_name_yes",
     }
 
 
@@ -1955,3 +1962,125 @@ async def test_a_stored_couch_row_reads_as_couch_not_announced_and_staff_can_mov
     assert (shown["announced"], shown["why"]) == (True, "default")
     on = client.get(f"/api/marathons/{marathon_id}").json()["couch_announcements"]
     assert on["on"] is True
+
+
+async def test_a_name_counted_as_baf_with_no_member_is_one_website_row_each_way(
+    client, sign_in, web, cog, wf
+):
+    await web.store.set(wf.GUILD_ID, "marathon_hosts_count_as_ours", True)
+    sign_in(client)
+    marathon_id = add(client).json()["id"]
+
+    marked = client.post(
+        f"/api/marathons/{marathon_id}/baf-names", json={"runner_name": "Interview  Crew"}
+    )
+    assert marked.status_code == 200, marked.text
+    board = marked.json()
+    crew = next(one for one in board["baf"] if one["name"] == "Interview Crew")
+    assert crew["generic"] is True and crew["member"] is False and crew["user_id"] is None
+    assert crew["matched_by"] == "baf_name" and crew["baf_name_id"] > 0
+    assert crew["mention"] is None and crew["opted_out"] is None and crew["baf_rule"] is None
+    assert board["labels"]["unbaf_name"] == "Stop counting as BaF"
+    assert "Count as BaF" in board["labels"]["baf_name"]
+    assert board["message"].startswith("**Interview Crew** counts as BaF")
+    detail = client.get(f"/api/marathons/{marathon_id}").json()
+    assert detail["ours"] == 2
+    hosted = next(one for one in detail["run_list"] if one["game"] == "Blaster Master")
+    assert hosted["people"][0]["generic"] is True and hosted["people"][0]["user_id"] is None
+    assert (await web_row(wf, web, "web.marathon.baf_name_marked"))["runner"] == "Interview Crew"
+
+    gone = client.delete(f"/api/marathons/{marathon_id}/baf-names/{crew['baf_name_id']}")
+    assert gone.status_code == 200, gone.text
+    assert all(one["name"] != "Interview Crew" for one in gone.json()["baf"])
+    assert client.get(f"/api/marathons/{marathon_id}").json()["ours"] == 1
+    await web_row(wf, web, "web.marathon.baf_name_unmarked")
+    again = client.delete(f"/api/marathons/{marathon_id}/baf-names/{crew['baf_name_id']}")
+    assert again.status_code == 404 and again.json()["error"] == "no_such_baf_name"
+    blank = client.post(f"/api/marathons/{marathon_id}/baf-names", json={"runner_name": " "})
+    assert blank.status_code == 422 and blank.json()["error"] == "no_runner"
+
+
+async def test_marking_from_the_site_never_displaces_a_member_another_marathon_matches_by_link(
+    client, sign_in, web, cog, wf
+):
+    sign_in(client)
+    cog.client.runs_given = [a_run(4, 30, "Pre-show", [("Sky", None, "runner")])]
+    here = add(client).json()["id"]
+    cog.client.runs_given = list(SCHEDULE)
+    there = add(client, schedule_url=URL + "?other").json()["id"]
+    out = client.post(f"/api/marathons/{there}/people/{SKY}/opt-out")
+    assert out.status_code == 200, out.text
+
+    marked = client.post(f"/api/marathons/{here}/baf-names", json={"runner_name": "Sky"})
+
+    assert marked.status_code == 200, marked.text
+    assert next(one for one in marked.json()["baf"] if one["name"] == "Sky")["generic"] is True
+    board = client.get(f"/api/marathons/{there}/people").json()
+    sky = next(one for one in board["baf"] if one["name"] == "Sky")
+    assert sky["user_id"] == str(SKY) and sky["generic"] is False
+    refused = client.post(f"/api/marathons/{there}/baf-names", json={"runner_name": "sky"})
+    assert refused.status_code == 409 and refused.json()["error"] == "baf_name_matched"
+    assert "Link" in refused.json()["message"]
+
+
+async def test_the_site_previews_a_mark_in_the_confirms_words_and_writes_nothing(
+    client, sign_in, web, cog, wf
+):
+    await web.store.set(wf.GUILD_ID, "marathon_hosts_count_as_ours", True)
+    sign_in(client)
+    marathon_id = add(client).json()["id"]
+    before = await wf.kinds_in(web.db)
+
+    shown = client.post(
+        f"/api/marathons/{marathon_id}/baf-names/preview", json={"runner_name": "Interview Crew"}
+    )
+
+    assert shown.status_code == 200, shown.text
+    assert shown.json() == {
+        "runner_name": "Interview Crew",
+        "runs": 1,
+        "marathons": 1,
+        "ask": True,
+        "said": "Count **Interview Crew** as BaF on every schedule, with no member? "
+        "Runs ahead: 1 · Marathons: 1",
+    }
+    assert await wf.kinds_in(web.db) == before
+    assert client.get(f"/api/marathons/{marathon_id}").json()["ours"] == 1
+    odd = client.post(f"/api/marathons/{marathon_id}/baf-names", json={"runner_name": 5})
+    assert odd.status_code == 422 and odd.json()["error"] == "no_runner"
+    assert "Pick or type" in odd.json()["message"]
+    odd = client.post(f"/api/marathons/{marathon_id}/baf-names/preview", json={"runner_name": 5})
+    assert odd.status_code == 422 and odd.json()["error"] == "no_runner"
+
+
+async def test_the_marked_names_are_listed_say_when_a_pairing_decides_and_an_operator_reads_them(
+    client, sign_in, web, cog, wf
+):
+    sign_in(client)
+    marathon_id = add(client).json()["id"]
+    for name in ("Interview Crew", "Loner"):
+        marked = client.post(f"/api/marathons/{marathon_id}/baf-names", json={"runner_name": name})
+        assert marked.status_code == 200, marked.text
+    paired = client.post(
+        f"/api/marathons/{marathon_id}/people",
+        json={"runner_name": "Loner", "user_id": str(SKY), "everywhere": True},
+    )
+    assert paired.status_code == 200
+    assert "stays on the list of names counted as BaF with no member" in paired.json()["message"]
+
+    listed = client.get("/api/marathons/baf-names").json()
+    rows = {one["runner_name"]: one for one in listed["baf_names"]}
+    assert set(rows) == {"interview crew", "loner"}
+    assert rows["interview crew"]["paired_to"] is None
+    assert rows["loner"]["paired_to"] == str(SKY) and rows["loner"]["paired_everywhere"] is True
+    assert listed["labels"]["unbaf_name"] == "Stop counting as BaF"
+    board = client.get(f"/api/marathons/{marathon_id}/people").json()
+    assert board["baf_names"] == listed["baf_names"]
+
+    client.cookies.clear()
+    web.settings.operator_read_token = "operator-read-token-long-enough-to-be-taken"
+    bearer = {"Authorization": "Bearer operator-read-token-long-enough-to-be-taken"}
+    assert client.get("/api/marathons/baf-names", headers=bearer).status_code == 200
+    path = f"/api/marathons/{marathon_id}/baf-names/{rows['loner']['id']}"
+    gone = client.delete(path, headers=bearer)
+    assert gone.status_code == 403

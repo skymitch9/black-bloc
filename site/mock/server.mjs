@@ -1402,6 +1402,10 @@ const SETTING_SPECS = [
   ["marathon_people_button_link_near", "text", "Link @{username}", "Link @{username}", "the People view's button that links a schedule name to the member it nearly matched. It takes {username}"],
   ["marathon_people_button_twitch", "text", "Twitch name…", "Twitch name…", "the People view's button that fixes the Twitch name of a person linked by staff; it is there only while they are linked"],
   ["marathon_people_button_back", "text", "Back", "Back", "the People view's button back to the schedule, the card or the panel"],
+  ["marathon_people_button_baf_name", "text", "Count as BaF, no member", "Count as BaF, no member", "the People view's button that counts a schedule name as BaF on every schedule with no member behind it, written as the schedule has it and never with an @; it is there only while the name matches nobody"],
+  ["marathon_people_button_unbaf_name", "text", "Stop counting as BaF", "Stop counting as BaF", "the People view's button that takes back a schedule name counted as BaF with no member; it is there only while the name is counted that way"],
+  ["marathon_people_baf_name_confirm", "text", "Count **{runner}** as BaF on every schedule, with no member? Runs ahead: {runs} · Marathons: {marathons}", "Count **{runner}** as BaF on every schedule, with no member? Runs ahead: {runs} · Marathons: {marathons}", "the question before a schedule name counts as BaF with no member, on the People view and the site's People card. It takes {runner} {runs} {marathons}: the upcoming or live runs that would count, and the marathons they are on"],
+  ["marathon_people_button_baf_name_yes", "text", "Count it", "Count it", "the button under that question that counts the name as BaF"],
   ["marathon_announce_state_line", "text", "{name}: {state} — {why}{plain}", "{name}: {state} — {why}{plain}", "one line a BaF person under a run's post in the staff thread: whether they are announced for that run and why. It takes {name} {state} {why} {plain}"],
   ["marathon_announce_state_yes", "text", "announced for this run", "announced for this run", "{state} of that line while the person is announced for the run"],
   ["marathon_announce_state_no", "text", "not announced for this run", "not announced for this run", "{state} of that line while the person is not announced for the run"],
@@ -2316,6 +2320,7 @@ function seedState() {
   bafGenre: { 'hollow knight': 'Metroidvania', 'mario kart 8 deluxe': 'Kart racer', 'f-zero gx': 'Racing', "donkey kong country 2: diddy's kong quest": '2D platformer', 'sekiro: shadows die twice': 'Soulslike, Action adventure' },
   bafDeveloper: { 'sekiro: shadows die twice': 'FromSoftware', "donkey kong country 2: diddy's kong quest": 'Rare', 'mario kart 8 deluxe': 'Nintendo' },
   marathonPeople: seedMarathonPeople(),
+  marathonBafNames: [{ id: 1, runner_name: 'interview crew', added_by: STAFF.id, added_at: minutesAgo(2000) }],
   marathonFeeds: seedMarathonFeeds(),
   marathonSpotlights: seedMarathonSpotlights(),
   nextRaidTrain: 5,
@@ -8824,7 +8829,7 @@ function seedMarathonRuns() {
   const rivet = MEMBERS[2].id;
   const moth = MEMBERS[3].id;
   return [
-    run(1, 1, 1, -300, 'AGDQ 2027 Pre-Show', 'Pre-Show', [marathonPerson('Interview Crew', null, 'runner')]),
+    run(1, 1, 1, -300, 'AGDQ 2027 Pre-Show', 'Pre-Show', [{ ...marathonPerson('Interview Crew', null, 'runner', -1), baf_name: true }]),
     run(2, 1, 2, -240, 'Donkey Kong Country 2', '102%', [marathonPerson('Ryan Ford', 'ryan_ford522', 'runner')]),
     run(3, 1, 3, -180, 'The Talos Principle', 'All Sigils', [marathonPerson('Gelly', 'gelly', 'runner')]),
     run(4, 1, 4, -120, 'Fire Emblem: Three Houses', 'Blue Lions', [marathonPerson('GretaIceVixen', 'greticevixen', 'runner')]),
@@ -9033,14 +9038,24 @@ function marathonSyncWindow(row) {
   logAction('marathon.window_set', { actor_id: null, details: { marathon_id: row.id, window_id: id } });
 }
 
+// The bot's marathon.is_generic: a schedule name counted as BaF with no member stands in as minus its row id.
+function marathonGeneric(one) {
+  return Number(one && one.user_id) < 0;
+}
+
 function marathonPersonRow(one, run) {
   const rest = { ...one };
   delete rest.counts;
-  const row = run && one.user_id ? state.marathons.find((found) => found.id === run.marathon_id) : null;
+  delete rest.baf_name;
+  const generic = marathonGeneric(one);
+  const userId = generic ? null : one.user_id;
+  const row = run && userId ? state.marathons.find((found) => found.id === run.marathon_id) : null;
   return {
     ...rest,
-    member_name: one.user_id ? memberName(one.user_id) : null,
-    announce: row ? marathonAnnounceState(row, run, one.user_id, one.name) : null,
+    user_id: userId,
+    member_name: userId ? memberName(userId) : null,
+    announce: row ? marathonAnnounceState(row, run, userId, one.name) : null,
+    generic,
   };
 }
 
@@ -10021,20 +10036,25 @@ function marathonRematch(row) {
       const key = one.name.trim().toLowerCase();
       const pairing = state.marathonPeople.find((p) => p.runner_name === key && p.marathon_id === row.id)
         || state.marathonPeople.find((p) => p.runner_name === key && p.marathon_id === null);
+      const named = state.marathonBafNames.find((n) => n.runner_name === key && !n.removed_at);
       const sheet = one.sheet_login || one.login || null;
       const fixed = pairing && pairing.twitch_login ? pairing.twitch_login : null;
       const login = fixed || sheet;
       if (one.part === 'runner' || hosts) {
-        userId = pairing ? pairing.user_id : (login ? links.get(String(login).toLowerCase()) || null : null);
+        if (pairing) userId = pairing.user_id;
+        else userId = login ? links.get(String(login).toLowerCase()) || null : null;
         // The mock has no Discord-name match; `name_match` stands in for one.
         if (!userId && one.name_match) userId = one.name_match;
+        if (!userId && named) userId = -named.id;
       }
       const rest = { ...one };
       delete rest.sheet_login;
       delete rest.counts;
       delete rest.not_ours;
       delete rest.not_ours_id;
-      if (userId && notOurs.has(String(userId))) {
+      delete rest.baf_name;
+      if (Number(userId) < 0) rest.baf_name = true;
+      if (userId && Number(userId) > 0 && notOurs.has(String(userId))) {
         rest.not_ours = 'role';
         rest.not_ours_id = String(userId);
         userId = null;
@@ -10995,6 +11015,28 @@ route('GET', '/api/marathons/optout-except', (context) => {
   return marathonOptoutExcept();
 });
 
+// The bot's marathon_baf_names.marked_names: every marked name, and the pairing that decides it instead.
+function marathonBafNamesList() {
+  return state.marathonBafNames.filter((one) => !one.removed_at).map((one) => {
+    const pairing = state.marathonPeople.find((p) => p.runner_name === one.runner_name && p.marathon_id === null)
+      || state.marathonPeople.find((p) => p.runner_name === one.runner_name);
+    return {
+      id: one.id,
+      runner_name: one.runner_name,
+      added_at: one.added_at,
+      added_by_name: one.added_by ? memberName(one.added_by) : null,
+      paired_to: pairing ? String(pairing.user_id) : null,
+      paired_name: pairing ? memberName(pairing.user_id) : null,
+      paired_everywhere: Boolean(pairing && pairing.marathon_id === null),
+    };
+  }).sort((a, b) => a.runner_name.localeCompare(b.runner_name) || a.id - b.id);
+}
+
+route('GET', '/api/marathons/baf-names', (context) => {
+  requireStaff(context.session);
+  return { baf_names: marathonBafNamesList(), labels: marathonStoredLabels(MARATHON_PEOPLE_LABELS) };
+});
+
 route('GET', '/api/marathons/member-rule', (context) => {
   requireStaff(context.session);
   return marathonMemberRule();
@@ -11242,7 +11284,7 @@ route('GET', '/api/marathons/:marathon_id/people', (context) => {
 // --- The People card (docs/info/marathon-people-design.md §B) -------------------------------
 // The mock's copy of black_bloc/marathon_people.py: everyone once (a member by id, anyone else by
 // login, else name), BaF on now first then soonest, how each member matched, their Go-live row.
-const MARATHON_MATCHED_WORDS = { pairing: 'linked by staff', link: 'matched by their Twitch link', username: 'matched by their Discord name' };
+const MARATHON_MATCHED_WORDS = { pairing: 'linked by staff', link: 'matched by their Twitch link', username: 'matched by their Discord name', baf_name: 'counted as BaF by staff, no member' };
 const MARATHON_PART_ORDER = ['runner', 'host', 'commentator'];
 
 function marathonKeyOf(person) {
@@ -11314,7 +11356,9 @@ function marathonBoardRow(row, entry) {
   const names = new Set(entry.runs.map((one) => String(one.name).trim().toLowerCase()));
   let matchedBy = null;
   let pairingId = null;
-  if (entry.user_id) {
+  const generic = marathonGeneric(entry);
+  if (generic) matchedBy = 'baf_name';
+  else if (entry.user_id) {
     const pairing = state.marathonPeople.find((one) => names.has(one.runner_name) && one.marathon_id === row.id)
       || state.marathonPeople.find((one) => names.has(one.runner_name) && one.marathon_id === null);
     const link = (state.golive.links || []).find((one) => String(one.twitch_login).toLowerCase() === String(entry.login || '').toLowerCase());
@@ -11326,12 +11370,13 @@ function marathonBoardRow(row, entry) {
   const channel = login ? state.golive.spotlights.find((one) => one.twitch_login === login) : null;
   const mine = login ? state.marathonSpotlights.find((one) => one.marathon_id === row.id && one.login === login) : null;
   const spotlit = Boolean(mine && channel && channel.id === mine.spotlight_id);
-  const member = entry.user_id ? MEMBERS.find((one) => one.id === String(entry.user_id)) : null;
+  const userId = generic ? null : entry.user_id;
+  const member = userId ? MEMBERS.find((one) => one.id === String(userId)) : null;
   return {
     ...entry,
-    user_id: entry.user_id ? String(entry.user_id) : null,
-    member: Boolean(entry.user_id),
-    member_name: entry.user_id ? memberName(entry.user_id) : null,
+    user_id: userId ? String(userId) : null,
+    member: Boolean(userId),
+    member_name: userId ? memberName(userId) : null,
     username: member ? member.name : null,
     avatar_url: member ? member.avatar_url : null,
     matched_by: matchedBy,
@@ -11342,11 +11387,13 @@ function marathonBoardRow(row, entry) {
     spotlight_starts: spotlit ? channel.starts_at : null,
     spotlight_until: spotlit ? channel.expires_at : null,
     looks_like: marathonLooksLike(entry),
-    opted_out: entry.user_id ? marathonOptedOut(row).has(String(entry.user_id)) : null,
-    announce_optout: Boolean(entry.user_id) && state.golive.optouts.some((one) => String(one.user_id) === String(entry.user_id)),
-    mention: entry.user_id ? marathonMentionState(row, entry.user_id, entry.name) : null,
+    opted_out: userId ? marathonOptedOut(row).has(String(userId)) : null,
+    announce_optout: Boolean(userId) && state.golive.optouts.some((one) => String(one.user_id) === String(userId)),
+    mention: userId ? marathonMentionState(row, userId, entry.name) : null,
     part_tag: marathonPartTag(entry.parts),
-    baf_rule: marathonBafRule({ held: entry.not_ours_id, userId: entry.user_id }),
+    baf_rule: marathonBafRule({ held: entry.not_ours_id, userId }),
+    generic,
+    baf_name_id: generic ? -Number(entry.user_id) : null,
   };
 }
 
@@ -11367,9 +11414,10 @@ function marathonBoard(row) {
     marathon_id: row.id,
     timezone: state.settings.get('default_timezone') || 'America/Phoenix',
     pairings: marathonPairingsFor(row),
-    baf: entries.filter((one) => one.member).sort((a, b) => marathonBafOrder(a).localeCompare(marathonBafOrder(b)) || a.name.localeCompare(b.name)),
-    others: entries.filter((one) => !one.member).sort((a, b) => a.key.localeCompare(b.key)),
+    baf: entries.filter((one) => one.member || one.generic).sort((a, b) => marathonBafOrder(a).localeCompare(marathonBafOrder(b)) || a.name.localeCompare(b.name)),
+    others: entries.filter((one) => !one.member && !one.generic).sort((a, b) => a.key.localeCompare(b.key)),
     labels: marathonStoredLabels(MARATHON_PEOPLE_LABELS),
+    baf_names: marathonBafNamesList(),
   };
 }
 
@@ -11382,6 +11430,9 @@ const MARATHON_PEOPLE_LABELS = {
   unspotlight: 'marathon_people_button_unspotlight',
   opt_out: 'marathon_public_button_opt_out',
   opt_in: 'marathon_public_button_opt_in',
+  baf_name: 'marathon_people_button_baf_name',
+  unbaf_name: 'marathon_people_button_unbaf_name',
+  baf_name_yes: 'marathon_people_button_baf_name_yes',
 };
 
 // The bot's api/tools/marathons.DRAWER_LABELS: the thread's own words the drawer reuses.
@@ -11653,6 +11704,87 @@ route('DELETE', '/api/marathons/:marathon_id/people/:pairing_id', (context) => {
   marathonRematch(row);
   logAction('web.marathon.unpaired', { target_id: pairing.user_id, details: { marathon_id: row.id, runner: pairing.runner_name, via: 'website' } });
   return { pairings: marathonPairingsFor(row), message: `**${pairing.runner_name}** is no longer paired — the automatic match decides again.` };
+});
+
+// The bot's cogs/content/marathon_baf_names: a schedule name counted as BaF with no member, on every
+// schedule; marking and unmarking re-match every active marathon, as an everywhere Twitch fix does.
+function marathonRematchActive(row) {
+  for (const one of state.marathons.filter((found) => found.active || found.id === row.id)) marathonRematch(one);
+}
+
+// The bot's marathon_baf_names.checked: the refusals mark and its preview share.
+function marathonBafNameChecked(row, given) {
+  if (given !== undefined && given !== null && typeof given !== 'string') throw new Refused(422, 'no_runner', 'Pick or type the name as the schedule writes it, so nothing was marked.');
+  const name = String(given || '').trim().replace(/\s+/g, ' ').slice(0, 100);
+  if (!name) throw new Refused(422, 'no_runner', 'Pick or type the name as the schedule writes it, so nothing was marked.');
+  const key = name.toLowerCase();
+  const clash = state.marathonPeople.find((one) => one.runner_name === key && (one.marathon_id === null || one.marathon_id === row.id));
+  if (clash) throw new Refused(409, 'baf_name_paired', `**${name}** is linked to ${memberName(clash.user_id) || clash.user_id}, so it was not marked. Unlink it first, then mark it as BaF.`);
+  const here = marathonRunsOf(row.id).flatMap((run) => run.people)
+    .find((one) => one.name.trim().toLowerCase() === key && (one.not_ours_id || Number(one.user_id) > 0));
+  if (here) throw new Refused(409, 'baf_name_matched', `**${name}** already matches ${memberName(here.not_ours_id || here.user_id) || here.user_id} on this schedule, so it was not marked. To make the name a person, use Link.`);
+  const already = state.marathonBafNames.some((one) => one.runner_name === key && !one.removed_at);
+  return { name, key, already: already ? `**${name}** already counts as BaF on every schedule, so nothing was changed.` : null };
+}
+
+// The bot's marathon_baf_names.would_count: a dry run of the same match, put back as it was.
+function marathonBafNameReach(row, key) {
+  const reached = state.marathons.filter((one) => one.active || one.id === row.id);
+  const kept = reached.map((one) => marathonRunsOf(one.id).map((run) => [run, run.people]));
+  const id = state.marathonBafNames.reduce((top, one) => Math.max(top, one.id), 0) + 1;
+  state.marathonBafNames.push({ id, runner_name: key });
+  let runs = 0;
+  let marathons = 0;
+  try {
+    for (const one of reached) {
+      marathonRematch(one);
+      const here = marathonRunsOf(one.id).filter((run) => ['upcoming', 'live'].includes(run.state)
+        && run.people.some((person) => Number(person.user_id) < 0 && person.counts !== false && person.name.trim().toLowerCase() === key)).length;
+      runs += here;
+      if (here) marathons += 1;
+    }
+  } finally {
+    state.marathonBafNames.pop();
+    for (const pairs of kept) for (const [run, people] of pairs) run.people = people;
+  }
+  return { runs, marathons };
+}
+
+route('POST', '/api/marathons/:marathon_id/baf-names/preview', async (context) => {
+  requireStaff(context.session);
+  const row = marathonOf(context.params.marathon_id);
+  const body = await context.body();
+  const found = marathonBafNameChecked(row, body.runner_name);
+  if (found.already) return { runner_name: found.name, runs: 0, marathons: 0, ask: false, said: found.already };
+  const { runs, marathons } = marathonBafNameReach(row, found.key);
+  return { runner_name: found.name, runs, marathons, ask: true, said: marathonSaid('marathon_people_baf_name_confirm', { runner: found.name, runs, marathons }) };
+});
+
+route('POST', '/api/marathons/:marathon_id/baf-names', async (context) => {
+  requireStaff(context.session);
+  const row = marathonOf(context.params.marathon_id);
+  const body = await context.body();
+  const { name, key, already } = marathonBafNameChecked(row, body.runner_name);
+  if (already) return { ...marathonBoard(row), message: already };
+  // The bot's insert_baf_name: one row per name for life; marking again brings the same row (and stand-in id) back.
+  const kept = state.marathonBafNames.find((one) => one.runner_name === key);
+  const id = kept ? kept.id : state.marathonBafNames.reduce((top, one) => Math.max(top, one.id), 0) + 1;
+  if (kept) Object.assign(kept, { removed_at: null, removed_by: null, added_by: STAFF.id, added_at: new Date().toISOString() });
+  else state.marathonBafNames.push({ id, runner_name: key, added_by: STAFF.id, added_at: new Date().toISOString() });
+  logAction('web.marathon.baf_name_marked', { details: { marathon_id: row.id, baf_name_id: id, runner: name, everywhere: true, via: 'website' } });
+  marathonRematchActive(row);
+  return { ...marathonBoard(row), message: `**${name}** counts as BaF on every schedule from now on, with no member.` };
+});
+
+route('DELETE', '/api/marathons/:marathon_id/baf-names/:name_id', (context) => {
+  requireStaff(context.session);
+  const row = marathonOf(context.params.marathon_id);
+  const found = state.marathonBafNames.find((one) => String(one.id) === String(context.params.name_id) && !one.removed_at);
+  if (!found) throw new Refused(404, 'no_such_baf_name', 'That name does not count as BaF any more, so nothing was changed.');
+  Object.assign(found, { removed_at: new Date().toISOString(), removed_by: STAFF.id });
+  logAction('web.marathon.baf_name_unmarked', { details: { marathon_id: row.id, baf_name_id: found.id, runner: found.runner_name, everywhere: true, via: 'website' } });
+  marathonRematchActive(row);
+  return { ...marathonBoard(row), message: `**${found.runner_name}** no longer counts as BaF — the automatic match decides again.` };
 });
 
 // The bot's black_bloc/marathon_hosts.clean_login: a Twitch name or link, a blank clears the fix.

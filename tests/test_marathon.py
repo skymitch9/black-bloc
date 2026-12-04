@@ -990,3 +990,78 @@ def test_fetch_due_takes_the_live_cadence_only_when_it_is_given():
     assert not mt.fetch_due(row_, on, **gaps)
     gdq = marathon(source="gdq", last_fetched_at=last.isoformat())
     assert not mt.fetch_due(gdq, on, **gaps, live=mt.live_minutes(gdq, on, 1))
+
+
+# --- a schedule name counted as BaF with no member ----------------------------------------------
+
+CREW = [{"id": 4, "runner_name": "back to black crew"}]
+
+
+def test_a_baf_name_makes_the_run_ours_under_a_stand_in_id_that_is_no_discord_member():
+    people = [
+        Person("Back to  Black Crew", "gamesdonequick", "runner"),
+        Person("Sky", None, "host"),
+    ]
+    found = mt.match_people(people, {"somebody": 9}, [], named_baf=CREW, scan_hosts=True)
+    assert found[0] == {
+        "name": "Back to  Black Crew",
+        "login": "gamesdonequick",
+        "part": "runner",
+        "user_id": -4,
+        mt.BAF_NAME: True,
+    }
+    assert mt.is_generic(found[0]) and mt.is_generic(-4) and mt.baf_name_id(found[0]) == 4
+    assert not mt.is_generic(9) and not mt.is_generic(None) and mt.baf_name_id(9) is None
+    row_of = {"people": json.dumps(found)}
+    assert mt.is_ours(row_of) and mt.ours_ids(row_of) == [-4]
+    assert mt.member_ids(row_of) == []
+    assert mt.unmatched_names([row_of]) == ["Sky"]
+
+
+def test_a_pairing_the_link_and_the_username_each_beat_a_baf_name_which_comes_last():
+    linked = [Person("Crew", "crewlogin", "runner")]
+    bare = [Person("Crew", None, "runner")]
+    named = [{"id": 2, "runner_name": "crew"}]
+    pairing = [{"marathon_id": 7, "runner_name": "crew", "user_id": 5}]
+    everywhere = [{"marathon_id": None, "runner_name": "crew", "user_id": 4}]
+
+    def matched(people, links=None, pairings=(), usernames=None):
+        return mt.match_people(
+            people,
+            links or {},
+            list(pairings),
+            usernames=usernames,
+            marathon_id=7,
+            named_baf=named,
+        )[0]["user_id"]
+
+    assert matched(linked, {"crewlogin": 8}, pairing, {"crew": 6}) == 5
+    assert matched(linked, {"crewlogin": 8}, everywhere, {"crew": 6}) == 4
+    assert matched(linked, {"crewlogin": 8}, (), {"crew": 6}) == 8
+    assert matched(bare, {}, (), {"crew": 6}) == 6
+    assert matched(bare) == -2
+    assert matched(linked, {"other": 8}) == -2
+
+
+def test_a_baf_name_obeys_the_host_and_commentator_rules_and_no_role_rule_reaches_it():
+    people = [Person("Crew", None, "host"), Person("Couch", None, "commentator")]
+    named = [{"id": 1, "runner_name": "crew"}, {"id": 2, "runner_name": "couch"}]
+    off = mt.match_people(people, {}, [], named_baf=named, scan_hosts=False)
+    assert [one["user_id"] for one in off] == [None, -2]
+    shown = mt.match_people(
+        people, {}, [], named_baf=named, hosts_count=False, commentators_count=False
+    )
+    assert [one.get("counts") for one in shown] == [False, False] and mt.ours(shown) == []
+    held = mt.match_people(people, {}, [], named_baf=named, not_ours=frozenset({-1, -2, 1, 2}))
+    assert [one["user_id"] for one in held] == [-1, -2]
+
+
+def test_a_baf_name_is_written_as_the_schedule_has_it_never_as_a_mention():
+    people = [
+        {"name": "Back to Black Crew", "part": "runner", "user_id": -4, mt.BAF_NAME: True},
+        {"name": "Sky", "part": "runner", "user_id": 9},
+    ]
+    assert mt.mention_line(people) == "Back to Black Crew, <@9>"
+    sly = [{"name": "@everyone [x](https://e.vil)", "part": "runner", "user_id": -1}]
+    said = mt.mention_line(sly)
+    assert "<@-" not in said and "@everyone" not in said and "](" not in said

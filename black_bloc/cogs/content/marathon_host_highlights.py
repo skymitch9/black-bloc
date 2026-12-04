@@ -136,7 +136,7 @@ def details_of(marathon: Any, block: mhh.Block, **extra: Any) -> dict[str, Any]:
         "marathon_id": marathon["id"],
         "run_id": block.start_run_id,
         "runs": block.run_ids,
-        "members": block.user_ids,
+        "members": block.member_ids,
         "hosts": block.names,
         "game": mt._cell(block.first, "game"),
     } | extra

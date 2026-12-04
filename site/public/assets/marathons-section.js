@@ -118,6 +118,8 @@ const OPEN_GOLIVE = 'Open on Go-live ↗';
 const ON_GOLIVE = 'already on the Go-live page ↗';
 const GOLIVE_HREF = 'golive.html#streamers';
 const OTHER_PAIRINGS = 'Links to names not on this schedule · {count}';
+const MARKED_NAMES = `Counted as ${BAF}, no member · {count}`;
+const MARKED_PAIRED = ' · the pairing to {member} decides';
 const PEOPLE_FAILED = 'The people on this schedule could not be read just now. Reload to try again.';
 const PART_WORDS = { runner: 'runner', host: 'host', commentator: 'on commentary' };
 const SOURCES_BUTTON = 'Sources…';
@@ -686,6 +688,32 @@ async function announceMove(marathon, say, runId, person) {
   await after(marathon, done);
 }
 
+async function bafNameMove(marathon, say, person, entry, runId, on, labels = {}) {
+  shown.focus = runId;
+  const name = person.name || entry.name;
+  if (on) {
+    const base = `/api/marathons/${marathon.id}/baf-names`;
+    const looked = await run(say, () => send(`${base}/preview`, 'POST', { runner_name: name }), (found) => (found && !found.ask ? found.said : ''));
+    if (!looked.ok || !looked.found.ask) return;
+    const sure = await ask({
+      title: labels.baf_name || name,
+      body: [el('p', { class: 'ask-body' }, boldParts(looked.found.said))],
+      confirmLabel: labels.baf_name_yes || labels.baf_name,
+      tone: 'warn',
+    });
+    if (!sure) return;
+    const done = await run(say, () => send(base, 'POST', { runner_name: name }), (found) => found?.message);
+    await after(marathon, done);
+    return;
+  }
+  await unmarkBafName(marathon, say, entry.baf_name_id);
+}
+
+async function unmarkBafName(marathon, say, nameId) {
+  const done = await run(say, () => send(`/api/marathons/${marathon.id}/baf-names/${nameId}`, 'DELETE'), (found) => found?.message);
+  await after(marathon, done);
+}
+
 async function unlinkPerson(marathon, say, entry, runId) {
   shown.focus = runId;
   const done = await run(say, () => send(`/api/marathons/${marathon.id}/people/${entry.pairing_id}`, 'DELETE'), (found) => found?.message);
@@ -705,6 +733,10 @@ function personMove(move, { marathon, say, labels, entry, person, runId }) {
       }, { tone: 'warn' })];
     case 'unlink':
       return [button(labels.unlink, () => unlinkPerson(marathon, say, entry, runId), quiet)];
+    case 'baf_name':
+      return [button(labels.baf_name, () => bafNameMove(marathon, say, person, entry, runId, true, labels), quiet)];
+    case 'unbaf_name':
+      return [button(labels.unbaf_name, () => bafNameMove(marathon, say, person, entry, runId, false, labels), quiet)];
     case 'twitch':
       return [button(labels.twitch, () => fixTwitch(marathon, say, entry, runId), quiet)];
     case 'spotlight':
@@ -744,7 +776,7 @@ function personMove(move, { marathon, say, labels, entry, person, runId }) {
 /** A person's moves: the slot draws the whole People view set, the BaF list the person's own. */
 function personMoves(marathon, say, board, entry, person, runId) {
   const labels = (board && board.labels) || {};
-  const bits = entry && entry.member && entry.matched_word ? [el('span', { class: 'cell-quiet', text: entry.matched_word })] : [];
+  const bits = entry && (entry.member || entry.generic) && entry.matched_word ? [el('span', { class: 'cell-quiet', text: entry.matched_word })] : [];
   const moves = slotMoves(entry, person, { archived: shown.archived })
     .filter((move) => runId || !['link', 'link_near', 'run_answer'].includes(move));
   const context = { marathon, say, labels, entry, person, runId };
@@ -788,12 +820,13 @@ function bafLine(marathon, say, board, entry, timeZone) {
 }
 
 function slotChip(person) {
+  const baf = Boolean(person.user_id || person.generic);
   return el('span', {
     class: 'mx-chip',
-    'data-baf': person.user_id ? 'true' : undefined,
+    'data-baf': baf ? 'true' : undefined,
     'data-quiet': person.part === 'runner' ? undefined : 'true',
     title: person.part,
-    text: person.user_id ? `${person.member_name || person.name} ✦${BAF}` : person.name,
+    text: baf ? `${person.member_name || person.name} ✦${BAF}` : person.name,
   });
 }
 
@@ -802,7 +835,7 @@ function slotPersonLine(marathon, say, board, run, person) {
   return el('div', { class: 'mx-slot-person' }, [
     el('span', { class: 'mx-slot-name' }, [
       el('strong', { text: person.user_id ? (person.member_name || person.name) : person.name }),
-      person.user_id ? el('span', { class: 'badge', 'data-tone': 'ok', text: BAF }) : null,
+      person.user_id || person.generic ? el('span', { class: 'badge', 'data-tone': 'ok', text: BAF }) : null,
       el('span', { class: 'cell-quiet', text: ` ${(person.user_id && entry && entry.part_tag) || PART_WORDS[person.part] || person.part}` }),
       person.login ? el('span', { class: 'cell-quiet mono', text: ` · ${twitchText(person)}` }) : el('span', { class: 'cell-quiet', text: ` · ${NO_TWITCH}` }),
     ]),
@@ -901,6 +934,19 @@ function otherPairings(marathon, say, board) {
   ])));
 }
 
+function markedNames(marathon, say, board) {
+  if (shown.archived) return null;
+  const rows = board.baf_names || [];
+  if (!rows.length) return null;
+  const labels = board.labels || {};
+  return foldout(said(MARKED_NAMES, { count: rows.length }), rows.map((one) => el('p', { class: 'field-help mx-line mx-marked' }, [
+    el('strong', { text: one.runner_name }),
+    one.paired_to ? el('span', { class: 'cell-quiet', text: said(MARKED_PAIRED, { member: one.paired_name || one.paired_to }) }) : null,
+    el('span', { text: ' ' }),
+    button(labels.unbaf_name, () => unmarkBafName(marathon, say, one.id), { tone: 'quiet' }),
+  ])));
+}
+
 function peopleCard(marathon, board, say) {
   if (!board || board.error) {
     const found = (board && board.error) || { text: PEOPLE_FAILED, tone: 'warn' };
@@ -914,6 +960,7 @@ function peopleCard(marathon, board, say) {
     el('h4', { class: 'mx-block-head', text: SCHEDULE_HEAD }),
     ...scheduleBlock(marathon, say, board),
     otherPairings(marathon, say, board),
+    markedNames(marathon, say, board),
   ]);
 }
 

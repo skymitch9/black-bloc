@@ -15,15 +15,30 @@ from ...actionlog import log_action
 from ...command_errors import AnswersErrors, SafeDynamicItem
 from ...golive import now_iso, parse_ts
 from ...logkinds import VIA_DISCORD, kind_via
-from ...panels import Outcome, Panel, answer, clamped, opened, refusal, retire, still_staff
+from ...panels import (
+    Outcome,
+    Panel,
+    answer,
+    capped_placeholder,
+    clamped,
+    confirm,
+    confirm_items,
+    opened,
+    refusal,
+    retire,
+    still_staff,
+)
 from ...settings_store import (
     DB_UNAVAILABLE,
     DEFAULT_TIMEZONE_KEY,
     MARATHON_DEFAULTS,
     MARATHON_PEOPLE_BUTTON_BACK_KEY,
+    MARATHON_PEOPLE_BUTTON_BAF_NAME_KEY,
+    MARATHON_PEOPLE_BUTTON_BAF_NAME_YES_KEY,
     MARATHON_PEOPLE_BUTTON_LINK_NEAR_KEY,
     MARATHON_PEOPLE_BUTTON_SPOTLIGHT_KEY,
     MARATHON_PEOPLE_BUTTON_TWITCH_KEY,
+    MARATHON_PEOPLE_BUTTON_UNBAF_NAME_KEY,
     MARATHON_PEOPLE_BUTTON_UNLINK_KEY,
     MARATHON_PEOPLE_BUTTON_UNSPOTLIGHT_KEY,
     MARATHON_PUBLIC_BUTTON_OPT_IN_KEY,
@@ -71,6 +86,8 @@ OPT_IN = "opt_in"
 RUN_ANSWER = "run_answer"
 MENTION = "mention"
 BACK = "back"
+BAF_NAME = "baf_name"
+UNBAF_NAME = "unbaf_name"
 STYLES = {
     SPOTLIGHT: discord.ButtonStyle.primary,
     LINK_NEAR: discord.ButtonStyle.primary,
@@ -83,6 +100,8 @@ LABEL_KEYS = {
     LINK_NEAR: MARATHON_PEOPLE_BUTTON_LINK_NEAR_KEY,
     TWITCH: MARATHON_PEOPLE_BUTTON_TWITCH_KEY,
     BACK: MARATHON_PEOPLE_BUTTON_BACK_KEY,
+    BAF_NAME: MARATHON_PEOPLE_BUTTON_BAF_NAME_KEY,
+    UNBAF_NAME: MARATHON_PEOPLE_BUTTON_UNBAF_NAME_KEY,
 }
 PEOPLE_BUTTON = "People…"
 TWITCH_TITLE = "Their Twitch channel"
@@ -252,7 +271,7 @@ async def spotlight_runner(
         guild,
         kind_via("marathon.runner_spotlit", via),
         actor=actor,
-        target=entry.get("user_id"),
+        target=mp.member_of(entry),
         details={
             "marathon_id": marathon["id"],
             "name": name,
@@ -297,7 +316,7 @@ async def unspotlight_runner(
         guild,
         kind_via("marathon.runner_unspotlit", via),
         actor=actor,
-        target=(entry or {}).get("user_id"),
+        target=mp.member_of(entry),
         details={
             "marathon_id": marathon["id"],
             "name": name,
@@ -350,6 +369,14 @@ def spotlight_words(entry: dict[str, Any]) -> str:
     return mp.PEOPLE_ON_GOLIVE if entry.get("channel_id") else ""
 
 
+def who_word(person: dict[str, Any]) -> str:
+    if mt.is_generic(person):
+        return f"**{mt.baf_name_text(person)}**"
+    if person.get("user_id"):
+        return f"<@{int(person['user_id'])}>"
+    return f"**{person.get('name')}**"
+
+
 def baf_lines(bot: Any, guild: Any, baf: list[dict[str, Any]]) -> list[str]:
     """Who from BaF is on, and when — the whole answer a member gets."""
     if not baf:
@@ -357,7 +384,7 @@ def baf_lines(bot: Any, guild: Any, baf: list[dict[str, Any]]) -> list[str]:
     lines = []
     for entry in baf[:BAF_LIMIT]:
         line = mp.PEOPLE_LINE.format(
-            who=f"<@{int(entry['user_id'])}>",
+            who=who_word(entry),
             twitch=twitch_of(entry),
             part=part_words(bot, guild, entry["parts"]),
             runs=", ".join(run_chip(one) for one in entry["runs"]),
@@ -370,7 +397,7 @@ def baf_lines(bot: Any, guild: Any, baf: list[dict[str, Any]]) -> list[str]:
 
 
 def person_line(bot: Any, guild: Any, entry: Any, person: dict[str, Any]) -> str:
-    who = f"<@{int(person['user_id'])}>" if person.get("user_id") else f"**{person.get('name')}**"
+    who = who_word(person)
     how = mp.MATCHED_WORDS.get((entry or {}).get("matched_by") or "", "")
     near = (entry or {}).get("looks_like")
     if not person.get("user_id") and near:
@@ -418,6 +445,12 @@ async def build_people(
     lines += ["", mp.PEOPLE_SCHEDULE]
     if days:
         view.add_item(DayPick(days[: mp.SELECT_CAP], view.day))
+    marked = await marked_of(bot, guild)
+    if marked:
+        lines += ["", mp.MARKED_HEAD.format(names=", ".join(marked_word(one) for one in marked))]
+        shown = marked[: mp.SELECT_CAP]
+        pick = capped_placeholder(len(shown), len(marked), pick=unmark_label(bot, guild))
+        view.add_item(MarkedPick(shown, pick))
     if wanted is not None:
         if len(wanted.runs) > mp.SELECT_CAP:
             lines.append(
@@ -426,6 +459,25 @@ async def build_people(
         view.add_item(SlotPick(wanted.runs[: mp.SELECT_CAP], zone))
     view.add_item(keyed(bot, guild, BACK))
     return (discord.Embed(title=marathon["name"], description=clamped(lines)), view)
+
+
+async def marked_of(bot: Any, guild: Any) -> list[dict[str, Any]]:
+    from .marathon_baf_names import marked_names
+
+    return await marked_names(bot.db, guild.id)
+
+
+def marked_word(one: dict[str, Any]) -> str:
+    name = f"**{mt.baf_name_text({'name': one['runner_name']})}**"
+    if one["paired_to"] is None:
+        return name
+    return mp.MARKED_PAIRED.format(name=name, member=f"<@{one['paired_to']}>")
+
+
+def unmark_label(bot: Any, guild: Any) -> str:
+    from .marathon_announce import words
+
+    return words(bot, guild.id, MARATHON_PEOPLE_BUTTON_UNBAF_NAME_KEY)
 
 
 def slot_card(
@@ -469,6 +521,9 @@ def slot_card(
         if entry.get("matched_by") == mp.BY_PAIRING and entry.get("pairing_id"):
             view.add_item(keyed(bot, guild, UNLINK))
             view.add_item(keyed(bot, guild, TWITCH))
+        baf_move = baf_name_move(chosen, entry)
+        if baf_move is not None:
+            view.add_item(keyed(bot, guild, baf_move))
         silent = optouts.silenced(bot.db, guild.id)
         if entry.get("login") and not entry.get("channel_id"):
             if int(chosen.get("user_id") or 0) not in silent:
@@ -482,12 +537,21 @@ def slot_card(
     return (discord.Embed(title=marathon["name"], description=clamped(lines)), view)
 
 
+def baf_name_move(chosen: dict[str, Any], entry: dict[str, Any]) -> str | None:
+    """Count a name nobody matched as BaF with no member, or take that back."""
+    if mt.is_generic(chosen):
+        return UNBAF_NAME
+    if chosen.get("user_id") or chosen.get(mt.NOT_OURS_ID) or entry.get(mt.NOT_OURS_ID):
+        return None
+    return BAF_NAME
+
+
 def opt_move_for(bot: Any, guild: Any, marathon: Any, chosen: dict[str, Any]) -> Any:
     """Opt a BaF person out of this marathon's public posts, or back in — the runner post
     button's own words; never for someone who is not BaF."""
     from .marathon_public import words as public_words
 
-    if not chosen.get("user_id"):
+    if not chosen.get("user_id") or mt.is_generic(chosen):
         return None
     if int(chosen["user_id"]) in ma.opted_out(marathon):
         label = public_words(bot, guild.id, MARATHON_PUBLIC_BUTTON_OPT_IN_KEY)
@@ -497,7 +561,7 @@ def opt_move_for(bot: Any, guild: Any, marathon: Any, chosen: dict[str, Any]) ->
 
 
 def announced_person(run: Any, chosen: dict[str, Any]) -> dict[str, Any] | None:
-    if not chosen.get("user_id"):
+    if not chosen.get("user_id") or mt.is_generic(chosen):
         return None
     return next(
         (one for one in ma.baf_on(run) if int(one["user_id"]) == int(chosen["user_id"])), None
@@ -681,7 +745,65 @@ def doing_for(action: str, name: Any, run_id: Any, member_id: Any, to: Any = Non
         return lambda bot, guild, actor, row: unspotlight_runner(bot, guild, actor, row, name)
     if action == UNLINK:
         return lambda bot, guild, actor, row: unlink_person(bot, guild, actor, row, name)
+    if action in (BAF_NAME, UNBAF_NAME):
+        from .marathon_baf_names import mark_baf_name, unmark_by_name
+
+        doing = mark_baf_name if action == BAF_NAME else unmark_by_name
+        return lambda bot, guild, actor, row: doing(bot, guild, actor, row, name)
     return lambda bot, guild, actor, row: pair_runner(bot, guild, actor, row, name, member_id)
+
+
+def panel_like(view: Any, bot: Any, guild: Any) -> PeoplePanel:
+    fresh = PeoplePanel(minutes_for(bot, guild.id), view.marathon_id, staff=view.staff)
+    fresh.day, fresh.run_id, fresh.person = view.day, view.run_id, view.person
+    return fresh
+
+
+async def ask_baf_name(interaction: discord.Interaction, view: Any) -> None:
+    """Count as BaF, no member: what it would reach, then Count it or Back."""
+    from .marathon_announce import words
+    from .marathon_baf_names import preview_baf_name
+
+    if not await opened(interaction):
+        return
+    bot, guild, name = interaction.client, interaction.guild, view.person
+    marathon = await get_marathon(bot.db, guild.id, view.marathon_id)
+    if marathon is None:
+        from .marathon import open_root
+
+        await open_root(interaction, view)
+        await answer(interaction, mt.NO_SUCH_MARATHON.format(given=str(view.marathon_id)[:40]))
+        return
+    found = await preview_baf_name(bot, guild, marathon, name)
+    if not found.ok or found.value is None:
+        await reopen(interaction, view)
+        await answer(interaction, found.message)
+        return
+    embed, shown = await build_people(
+        bot,
+        guild,
+        interaction.user,
+        view.marathon_id,
+        day=view.day,
+        run_id=view.run_id,
+        person=view.person,
+    )
+    retire(shown)
+    doing = doing_for(BAF_NAME, name, view.run_id, None)
+    await confirm(
+        interaction,
+        panel_like(view, bot, guild),
+        embed,
+        confirm_items(
+            yes=words(bot, guild.id, MARATHON_PEOPLE_BUTTON_BAF_NAME_YES_KEY)[:80] or "…",
+            no=words(bot, guild.id, MARATHON_PEOPLE_BUTTON_BACK_KEY)[:80] or "…",
+            on_yes=lambda one, card: people_move(one, card, doing),
+            on_no=reopen,
+            row=2,
+        ),
+        view,
+        question=found.message[:1024],
+    )
 
 
 class PeopleMove(discord.ui.Button):
@@ -725,6 +847,9 @@ class PeopleMove(discord.ui.Button):
                 pairing = await person_pairing(interaction.client, interaction.guild, view, name)
                 current = mt.pairing_login(pairing) if pairing is not None else None
                 await interaction.response.send_modal(TwitchModal(view, current))
+            return
+        if self.action == BAF_NAME:
+            await ask_baf_name(interaction, view)
             return
         member_id = self.user_id or usernames_of(interaction.guild).get(self.username)
         await people_move(
@@ -793,6 +918,30 @@ class PersonPick(discord.ui.Select):
         view = self.view
         await open_people(
             interaction, view.marathon_id, view, run_id=view.run_id, person=self.values[0]
+        )
+
+
+class MarkedPick(discord.ui.Select):
+    """Stop counting a marked name as BaF, from the guild's whole list."""
+
+    def __init__(self, marked: list[dict[str, Any]], label: str) -> None:
+        super().__init__(
+            placeholder=label[:150],
+            options=[
+                discord.SelectOption(label=str(one["runner_name"])[:100], value=str(one["id"]))
+                for one in marked
+            ],
+            row=3,
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        from .marathon_baf_names import unmark_by_id
+
+        name_id = self.values[0]
+        await people_move(
+            interaction,
+            self.view,
+            lambda bot, guild, actor, row: unmark_by_id(bot, guild, actor, row, name_id),
         )
 
 

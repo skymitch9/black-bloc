@@ -9,7 +9,7 @@ import aiosqlite
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 113
+SCHEMA_VERSION = 114
 
 APPLICATION_FORMS_COLUMNS = """    id                INTEGER PRIMARY KEY AUTOINCREMENT,
     guild_id          INTEGER NOT NULL,
@@ -1297,6 +1297,17 @@ CREATE TABLE IF NOT EXISTS marathon_people (
 
 CREATE UNIQUE INDEX IF NOT EXISTS marathon_people_everywhere
     ON marathon_people(guild_id, runner_name) WHERE marathon_id IS NULL;
+
+CREATE TABLE IF NOT EXISTS marathon_baf_names (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id    INTEGER NOT NULL,
+    runner_name TEXT    NOT NULL,
+    added_by    INTEGER,
+    added_at    TEXT    NOT NULL,
+    removed_at  TEXT,
+    removed_by  INTEGER,
+    UNIQUE (guild_id, runner_name)
+);
 
 CREATE TABLE IF NOT EXISTS marathon_feeds (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,

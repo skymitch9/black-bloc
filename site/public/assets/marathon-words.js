@@ -437,6 +437,8 @@ export function slotMoves(entry, person, { archived = false } = {}) {
   const moves = held ? ['baf_rule'] : ['link'];
   if (!found.member && found.looks_like) moves.push('link_near');
   if (found.member && found.matched_by === 'pairing' && found.pairing_id) moves.push('unlink', 'twitch');
+  if (found.generic && found.baf_name_id) moves.push('unbaf_name');
+  else if (!found.member && !held && !found.baf_rule && (found.key || found.name)) moves.push('baf_name');
   const channelMove = found.spotlight_id ? 'unspotlight' : (found.channel_id ? 'on_golive' : 'spotlight');
   if (found.login && !(channelMove === 'spotlight' && found.announce_optout)) moves.push(channelMove);
   if (found.user_id && found.opted_out !== null && found.opted_out !== undefined) moves.push(found.opted_out ? 'opt_in' : 'opt_out');

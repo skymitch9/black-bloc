@@ -72,6 +72,12 @@ from ...cogs.content.marathon_archive import (
 )
 from ...cogs.content.marathon_baf_event import set_baf_event, set_question_answer
 from ...cogs.content.marathon_baf_event import state_of as baf_event_state
+from ...cogs.content.marathon_baf_names import (
+    mark_baf_name,
+    marked_names,
+    preview_baf_name,
+    unmark_by_id,
+)
 from ...cogs.content.marathon_events import (
     default_mode,
     make_run_event_now,
@@ -116,9 +122,12 @@ from ...settings_store import (
     MARATHON_LEAD_DAYS_KEY,
     MARATHON_LIVE_POLL_MINUTES_KEY,
     MARATHON_MODE_KEY,
+    MARATHON_PEOPLE_BUTTON_BAF_NAME_KEY,
+    MARATHON_PEOPLE_BUTTON_BAF_NAME_YES_KEY,
     MARATHON_PEOPLE_BUTTON_LINK_NEAR_KEY,
     MARATHON_PEOPLE_BUTTON_SPOTLIGHT_KEY,
     MARATHON_PEOPLE_BUTTON_TWITCH_KEY,
+    MARATHON_PEOPLE_BUTTON_UNBAF_NAME_KEY,
     MARATHON_PEOPLE_BUTTON_UNLINK_KEY,
     MARATHON_PEOPLE_BUTTON_UNSPOTLIGHT_KEY,
     MARATHON_POLL_MINUTES_KEY,
@@ -141,6 +150,9 @@ PEOPLE_LABELS = {
     "unspotlight": MARATHON_PEOPLE_BUTTON_UNSPOTLIGHT_KEY,
     "opt_out": MARATHON_PUBLIC_BUTTON_OPT_OUT_KEY,
     "opt_in": MARATHON_PUBLIC_BUTTON_OPT_IN_KEY,
+    "baf_name": MARATHON_PEOPLE_BUTTON_BAF_NAME_KEY,
+    "baf_name_yes": MARATHON_PEOPLE_BUTTON_BAF_NAME_YES_KEY,
+    "unbaf_name": MARATHON_PEOPLE_BUTTON_UNBAF_NAME_KEY,
 }
 
 DRAWER_LABELS = {
@@ -203,7 +215,7 @@ def stored_labels(bot: Any, guild: Any, keys: dict[str, str]) -> dict[str, str]:
 
 
 def person_row(guild: Any, person: dict[str, Any], announce: Any = None) -> dict[str, Any]:
-    user_id = person.get("user_id")
+    user_id = None if mt.is_generic(person) else person.get("user_id")
     return {
         "announce": announce(user_id) if announce is not None and user_id else None,
         "name": person.get("name"),
@@ -212,6 +224,7 @@ def person_row(guild: Any, person: dict[str, Any], announce: Any = None) -> dict
         "part": person.get("part"),
         "user_id": _id(user_id),
         "member_name": resolve_one(guild, user_id)["display_name"] if user_id else None,
+        "generic": mt.is_generic(person),
     }
 
 
@@ -271,7 +284,7 @@ def entry_row(
 ) -> dict[str, Any]:
     """One person on the People card: who they are here, how they matched, their Go-live row,
     and — for a BaF person — whether they are opted out of the marathon's public posts."""
-    user_id = entry.get("user_id")
+    user_id = None if mt.is_generic(entry) else entry.get("user_id")
     member = guild.get_member(int(user_id)) if user_id else None
     found = member_row(member) if member is not None else None
     near = entry.get("looks_like")
@@ -311,6 +324,8 @@ def entry_row(
             else None
         ),
         "baf_rule": rule(entry) if rule is not None else None,
+        "generic": mt.is_generic(entry),
+        "baf_name_id": mt.baf_name_id(entry),
     }
 
 
@@ -356,6 +371,21 @@ def pairing_row(guild: Any, row: Any) -> dict[str, Any]:
         "user_id": str(row["user_id"]),
         "member_name": resolve_one(guild, row["user_id"])["display_name"],
         "twitch_login": mt.pairing_login(row),
+    }
+
+
+def baf_name_row(guild: Any, one: dict[str, Any]) -> dict[str, Any]:
+    paired = one["paired_to"]
+    return {
+        "id": one["id"],
+        "runner_name": one["runner_name"],
+        "added_at": one["added_at"],
+        "added_by_name": (
+            resolve_one(guild, one["added_by"])["display_name"] if one["added_by"] else None
+        ),
+        "paired_to": _id(paired),
+        "paired_name": resolve_one(guild, paired)["display_name"] if paired else None,
+        "paired_everywhere": one["paired_everywhere"],
     }
 
 
@@ -644,7 +674,11 @@ def build_router(bot: Any) -> APIRouter:
                 entry_row(guild, one, None, words, None, rule, silent) for one in state["others"]
             ],
             "labels": stored_labels(bot, guild, PEOPLE_LABELS),
+            "baf_names": await baf_names(guild),
         }
+
+    async def baf_names(guild: Any) -> list[dict[str, Any]]:
+        return [baf_name_row(guild, one) for one in await marked_names(bot.db, guild.id)]
 
     async def override_move(
         request: Request, user_id: str, on: bool, reason: Any = None
@@ -720,6 +754,15 @@ def build_router(bot: Any) -> APIRouter:
         guild = require_guild(bot)
         require_db(bot)
         return await optout_except_state(bot, guild)
+
+    @router.get("/baf-names")
+    async def marathon_baf_names() -> dict[str, Any]:
+        guild = require_guild(bot)
+        require_db(bot)
+        return {
+            "baf_names": await baf_names(guild),
+            "labels": stored_labels(bot, guild, PEOPLE_LABELS),
+        }
 
     @router.post("")
     async def marathon_create(request: Request, payload: dict[str, Any]) -> dict[str, Any]:
@@ -1308,6 +1351,62 @@ def build_router(bot: Any) -> APIRouter:
             )
         )
         return {"pairings": await people(guild, row), "message": done.message}
+
+    @router.post("/{marathon_id}/baf-names")
+    async def marathon_baf_name(
+        request: Request, marathon_id: int, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        who = await writer(request)
+        guild = require_guild(bot)
+        require_db(bot)
+        require_cog(bot, COG, FEATURE)
+        row = await wanted(guild, marathon_id)
+        done = answered(
+            await mark_baf_name(
+                bot,
+                guild,
+                actor_for(bot, who, guild),
+                row,
+                payload.get("runner_name"),
+                via=VIA_WEBSITE,
+            )
+        )
+        return await board(guild, await wanted(guild, marathon_id)) | {"message": done.message}
+
+    @router.post("/{marathon_id}/baf-names/preview")
+    async def marathon_baf_name_preview(
+        marathon_id: int, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        """What Count as BaF, no member would reach, in the confirm's words; writes nothing."""
+        guild = require_guild(bot)
+        require_db(bot)
+        require_cog(bot, COG, FEATURE)
+        row = await wanted(guild, marathon_id)
+        done = answered(await preview_baf_name(bot, guild, row, payload.get("runner_name")))
+        found = done.value or {}
+        return {
+            "runner_name": found.get("runner_name"),
+            "runs": int(found.get("runs") or 0),
+            "marathons": int(found.get("marathons") or 0),
+            "ask": done.value is not None,
+            "said": done.message,
+        }
+
+    @router.delete("/{marathon_id}/baf-names/{name_id}")
+    async def marathon_unbaf_name(
+        request: Request, marathon_id: int, name_id: int
+    ) -> dict[str, Any]:
+        who = await writer(request)
+        guild = require_guild(bot)
+        require_db(bot)
+        require_cog(bot, COG, FEATURE)
+        row = await wanted(guild, marathon_id)
+        done = answered(
+            await unmark_by_id(
+                bot, guild, actor_for(bot, who, guild), row, name_id, via=VIA_WEBSITE
+            )
+        )
+        return await board(guild, await wanted(guild, marathon_id)) | {"message": done.message}
 
     @router.post("/{marathon_id}/runs/{run_id}/shout")
     async def marathon_shout(request: Request, marathon_id: int, run_id: int) -> dict[str, Any]:

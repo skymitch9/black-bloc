@@ -2008,3 +2008,27 @@ async def test_not_ours_of_reads_the_timed_list_only_while_the_member_key_is_set
     await bot.store.set(GUILD, "marathon_member_role_ids", [6300])
     assert await cogmod.member_rule_timed(bot, bot.guild) == [6200]
     assert await cogmod.not_ours_of(bot, bot.guild) == frozenset({SKY})
+
+
+async def test_a_baf_name_is_stored_once_by_its_folded_name_and_keeps_its_id_for_life(db):
+    first, made = await cogmod.insert_baf_name(db, GUILD, "  Back to  Black Crew ", 7)
+    again, twice = await cogmod.insert_baf_name(db, GUILD, "back to black crew", 8)
+    assert (first, made) == (again, True) and twice is False
+    rows = await cogmod.baf_names_of(db, GUILD)
+    assert [(row["runner_name"], row["added_by"]) for row in rows] == [("back to black crew", 7)]
+    assert await cogmod.baf_names_of(db, GUILD + 1) == []
+    assert (await cogmod.baf_name_by_id(db, GUILD, first))["runner_name"] == "back to black crew"
+    assert await cogmod.baf_name_by_id(db, GUILD + 1, first) is None
+    assert await cogmod.baf_name_by_id(db, GUILD, "nope") is None
+    assert await cogmod.delete_baf_name(db, first, 9) is True
+    assert await cogmod.delete_baf_name(db, first, 9) is False
+    assert await cogmod.baf_names_of(db, GUILD) == []
+    assert await cogmod.baf_name_by_id(db, GUILD, first) is None
+    assert not await cogmod.is_marked(db, GUILD, "Back to Black Crew")
+    cur = await db.conn.execute("SELECT removed_by, removed_at FROM marathon_baf_names")
+    (kept,) = await cur.fetchall()
+    assert kept["removed_by"] == 9 and kept["removed_at"]
+    later, back = await cogmod.insert_baf_name(db, GUILD, "back to black crew", 6)
+    assert (later, back) == (first, True)
+    (row,) = await cogmod.baf_names_of(db, GUILD)
+    assert (row["added_by"], row["removed_at"], row["removed_by"]) == (6, None, None)

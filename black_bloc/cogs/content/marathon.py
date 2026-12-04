@@ -533,6 +533,67 @@ async def delete_pairing(db: Any, pairing_id: int) -> bool:
     return cur.rowcount > 0
 
 
+async def baf_names_of(db: Any, guild_id: int) -> list[Any]:
+    cur = await db.conn.execute(
+        "SELECT * FROM marathon_baf_names WHERE guild_id = ? AND removed_at IS NULL "
+        "ORDER BY runner_name, id",
+        (int(guild_id),),
+    )
+    return list(await cur.fetchall())
+
+
+async def is_marked(db: Any, guild_id: int, name: Any) -> bool:
+    key = mt.runner_key(name)
+    return any(row["runner_name"] == key for row in await baf_names_of(db, guild_id))
+
+
+async def baf_name_by_id(db: Any, guild_id: int, name_id: Any) -> Any:
+    try:
+        wanted = int(name_id)
+    except (TypeError, ValueError):
+        return None
+    cur = await db.conn.execute(
+        "SELECT * FROM marathon_baf_names WHERE id = ? AND guild_id = ? AND removed_at IS NULL",
+        (wanted, int(guild_id)),
+    )
+    return await cur.fetchone()
+
+
+async def insert_baf_name(
+    db: Any, guild_id: int, runner_name: str, added_by: Any
+) -> tuple[int, bool]:
+    """`(id, written)`: a new row, else the name's one row brought back, else already live."""
+    key = (int(guild_id), mt.runner_key(runner_name))
+    cur = await db.conn.execute(
+        "INSERT OR IGNORE INTO marathon_baf_names(guild_id, runner_name, added_by, added_at) "
+        "VALUES (?, ?, ?, ?)",
+        (*key, added_by, now_iso()),
+    )
+    written = cur.rowcount > 0
+    if not written:
+        cur = await db.conn.execute(
+            "UPDATE marathon_baf_names SET removed_at = NULL, removed_by = NULL, added_by = ?, "
+            "added_at = ? WHERE guild_id = ? AND runner_name = ? AND removed_at IS NOT NULL",
+            (added_by, now_iso(), *key),
+        )
+        written = cur.rowcount > 0
+    await db.conn.commit()
+    found = await db.conn.execute(
+        "SELECT id FROM marathon_baf_names WHERE guild_id = ? AND runner_name = ?", key
+    )
+    return (int((await found.fetchone())["id"]), written)
+
+
+async def delete_baf_name(db: Any, name_id: int, removed_by: Any = None) -> bool:
+    cur = await db.conn.execute(
+        "UPDATE marathon_baf_names SET removed_at = ?, removed_by = ? "
+        "WHERE id = ? AND removed_at IS NULL",
+        (now_iso(), removed_by, int(name_id)),
+    )
+    await db.conn.commit()
+    return cur.rowcount > 0
+
+
 def usernames_of(guild: Any) -> dict[str, int]:
     return {
         str(member.name).lower(): int(member.id)
@@ -1032,8 +1093,12 @@ async def pair_runner(
             "via": via,
         },
     )
-    said = mt.PAIRED_EVERYWHERE if everywhere else mt.PAIRED
-    return Outcome(True, said.format(runner=name, member=f"<@{member_id}>"), value=pairing_id)
+    said = (mt.PAIRED_EVERYWHERE if everywhere else mt.PAIRED).format(
+        runner=name, member=f"<@{member_id}>"
+    )
+    if await is_marked(bot.db, guild.id, name):
+        said += mt.PAIRED_MARK_STAYS.format(runner=name)
+    return Outcome(True, said, value=pairing_id)
 
 
 async def unpair_runner(
@@ -1059,7 +1124,10 @@ async def unpair_runner(
             "via": via,
         },
     )
-    return Outcome(True, mt.UNPAIRED.format(runner=pairing["runner_name"]))
+    said = mt.UNPAIRED.format(runner=pairing["runner_name"])
+    if await is_marked(bot.db, guild.id, pairing["runner_name"]):
+        said += mt.UNPAIRED_MARK_BACK.format(runner=pairing["runner_name"])
+    return Outcome(True, said)
 
 
 async def rematched(bot: Any, guild: Any, marathon: Any, actor: Any) -> None:
@@ -2371,16 +2439,19 @@ class Marathons(commands.Cog):
             "renamed": len(plan.renamed),
         }
 
-    async def rematch(self, guild: Any, marathon: Any) -> int:
-        """Every run's people against today's links and pairings; a run newly ours is logged."""
+    async def matched_runs(
+        self, guild: Any, marathon: Any, named: Any = None
+    ) -> list[tuple[Any, list[dict[str, Any]], list[dict[str, Any]]]]:
+        """Each run with its stored people and today's match of them; nothing is written."""
         db = self.bot.db
         links = await links_of(db)
         pairings = await pairings_of(db, guild.id)
+        named = await baf_names_of(db, guild.id) if named is None else named
         hosts = bool(self.bot.store.get(guild.id, MARATHON_MATCH_HOSTS_KEY))
         count = bool(self.bot.store.get(guild.id, MARATHON_HOSTS_COUNT_AS_OURS_KEY))
         usernames = usernames_of(guild)
         excluded = await not_ours_of(self.bot, guild)
-        newly = 0
+        found = []
         for row in await runs_of(db, marathon["id"]):
             before = mt.people_of(row)
             after = mt.match_people(
@@ -2393,7 +2464,16 @@ class Marathons(commands.Cog):
                 hosts_count=count,
                 commentators_count=marathon["source"] != GDQ_HOTFIX,
                 not_ours=excluded,
+                named_baf=named,
             )
+            found.append((row, before, after))
+        return found
+
+    async def rematch(self, guild: Any, marathon: Any) -> int:
+        """Every run's people against today's links and pairings; a run newly ours is logged."""
+        db = self.bot.db
+        newly = 0
+        for row, before, after in await self.matched_runs(guild, marathon):
             if after == before:
                 continue
             await update_run(db, row["id"], people=json.dumps(after))
@@ -2402,15 +2482,17 @@ class Marathons(commands.Cog):
                 if int(person["user_id"]) in was:
                     continue
                 newly += 1
+                member = None if mt.is_generic(person) else int(person["user_id"])
                 await log_action(
                     self.bot,
                     guild,
                     "marathon.run_matched",
-                    target=int(person["user_id"]),
+                    target=member,
                     details={
                         "marathon_id": marathon["id"],
                         "run_id": row["id"],
-                        "member_id": int(person["user_id"]),
+                        "member_id": member,
+                        "baf_name": mt.is_generic(person),
                         "runner": person["name"],
                         "part": person["part"],
                         "game": row["game"],
@@ -3940,6 +4022,11 @@ __all__ = [
     "mark_done",
     "mark_live",
     "mark_upcoming",
+    "baf_name_by_id",
+    "baf_names_of",
+    "delete_baf_name",
+    "insert_baf_name",
+    "is_marked",
     "pair_runner",
     "pairings_of",
     "post_board",
