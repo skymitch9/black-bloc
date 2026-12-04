@@ -1,9 +1,7 @@
 {
-  "release": "v289",
-  "commit": "20f1d1b9",
+  "release": "v290",
+  "commit": "a0e34ee2",
   "changed_features": [
-    "chat",
-    "golive",
-    "pings"
+    "marathon"
   ]
 }
