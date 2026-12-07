@@ -44,6 +44,20 @@
 > Entries are moved here WHOLE from [`TODO.md`](TODO.md), never summarised, and
 > never edited afterwards. A wrong entry gets a superseding one above it.
 
+## 2026-12-06 - the clean-up of old docs and keys (owner, in chat: "You can clean up old and unneeded docs and keys" / "Test first before removal")
+
+Read and removed Sun 2026-12-06 20:41-20:42 Phoenix. Each item was tested before removal.
+
+| Removed | Where | The test before | The check after |
+|---|---|---|---|
+| `/srv/blackbloc-backup/app.old` (25 files, 160K, the job's folder from before 2026-12-01) | docker1 | no unit or script names it; 24 of 24 files are in `/srv/git/blackbloc-backup.git`; its `.env` was byte-equal to `.env.example`; its `secrets/` held only a `README.md`; the nights of 12-04, 12-05, 12-06 ran from `app` | the freshness check run by hand: `Result=success`, `fresh: backup-2026-12-06.sqlite3, 16220160 bytes`; both timers enabled |
+| `scripts/scan/bootdrill/drill.env` (247 bytes, the 2026-12-03 boot drill's env file) | this PC, gitignored | its `DISCORD_TOKEN` is not the real one (hash and length differ); no drill script names the file; the drill is recorded in `access/RECOVERY.md` | file gone; the five drill scripts stay |
+| branch `schedule-builder-design` + worktree `C:/lcw/bb-schedule-builder-design` (three docs-only commits, never pushed; the builder was cancelled 2026-12-03) | this PC | worktree clean; the three commits touched only `docs/info/`; the cancellation is recorded above | `main` untouched; the last commit was `feeea8d8` (still in the object store until git prunes it) |
+
+Looked at and left: `~/black-bloc-backups/backup.log` (the retired PC job's log - not in the uploader's verified list, so its rule does not cover it); `/srv/blackbloc-backup/test/` on docker1 (holds the old unit, `black-bloc-backup.service.before-rerun`); the eleven merged worktrees under `C:/lcw`; the disabled task *BlackBloc DB backup* (disable, never delete). The PC's old backup copies and the revoked token file were already gone on 2026-12-03. Fly tokens: the PC one shows revoked 2026-12-03, the VM one is the only live one.
+
+Not verified: a full backup run after the removal (only the freshness check was run; the next scheduled one is Mon 12-07 04:00).
+
 ## 2026-12-03 - v283, v284, v285 (the no-parking afternoon: snapshot read-only, opt-out exception, polls default, the gate's name check, the lock file)
 
 ↳ **Moved 2026-12-03: built and LIVE as v290** (`a0e34ee2`, branch `generic-baf`; one Opus build, a Fable review that found a blocker - a mark displaced a real, matched member on another marathon, opt-out included - an Opus fix round, a second Fable review, a final round; checklist candidates noted in the branch's code-notes). His decision 2026-12-03: everywhere, written as the schedule has it, no mention. What shipped: table `marathon_baf_names` (schema 114, soft delete so the stand-in id is stable); match order pairing, everywhere pairing, Twitch link, username, THEN the mark - a member always wins and a name that matches a member is refused; both doors (People card on the site, People panel in Discord) with a confirm step that states *Runs ahead: N · Marathons: M*; a list of marked names with *Stop counting as BaF*; runner posts read `**<name>** (BaF) runs …`. **Verified live 17:14:** `/health` ready, release v290, the live database at schema 114 with `marathon_baf_names` present and EMPTY, the brackets column intact, 16 pairings intact, quick_check ok; `GET /api/marathons/baf-names` answers an empty list. ⏳ **NOT done, the owner's word first: marking *Back to Black Crew*.** Read live 17:15: Back to Black 2027 is marathon 24, tracked, starts 2027-02-04, its ping switch off and event mode none - so marking posts runner posts in its staff thread and edits its board, with no ping and no calendar event; the confirm step shows the exact count (the operator token cannot run the preview: it is a POST). Rollback note: an older release boots on this database, but unmark every name before rolling back past v290. NOT verified: anything in Discord; the People card in a browser; the Discord panel.
