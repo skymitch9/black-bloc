@@ -44,6 +44,10 @@
 > Entries are moved here WHOLE from [`TODO.md`](TODO.md), never summarised, and
 > never edited afterwards. A wrong entry gets a superseding one above it.
 
+## 2026-12-07 - the eleven merged worktrees under `C:/lcw` removed (owner, in chat 2026-12-07: "Yes, remove them")
+
+Mon 2026-12-07 08:35 Phoenix. Test per worktree before removal: `git status` clean, and the branch head an ancestor of `main`. Ten passed and went by `git worktree remove` + `git branch -d` (no force): `brackets-dm-archive` `29beb3f2`, `docs-sweep` `d4f6a960`, `gate-undef` `ce0a21b2`, `generic-baf` `47f73e5d`, `lockfile` `df26dd61`, `marathon-role-members` `1563094b`, `optout-except` `97fb455f`, `pings-member-only` `8e2c16a7`, `pings-member-only-2` `295518d3`, `small-fixes-1203` `5ff5af83`. The eleventh, `snapshot-ro` `3f12f60c`, was clean but not an ancestor (its two commits reached `main` as different commits); second test: `git diff main snapshot-ro` is empty for `black_bloc/dbsnapshot.py` and `tests/test_dbsnapshot.py`, so it went too, with `git branch -D`. `main` untouched and in sync with origin. Left: the other session's worktree `poll-no-live-winner`, and the older `bb-*` folders under `C:/lcw` that are not registered worktrees of this repo (not looked into).
+
 ## 2026-12-06 - the clean-up of old docs and keys (owner, in chat: "You can clean up old and unneeded docs and keys" / "Test first before removal")
 
 Read and removed Sun 2026-12-06 20:41-20:42 Phoenix. Each item was tested before removal.
