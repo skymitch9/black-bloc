@@ -8234,11 +8234,11 @@ MARATHON_SETTINGS: dict[str, tuple[str, Any, str]] = {
     MARATHON_MEMBER_RULE_MODE_KEY: (
         "enum",
         "shadow",
-        "whether marathons act on the Member rule (role_audit_member_role_ids): on leaves "
-        "everyone without a Member role, or no longer in the server, out of BaF; test — the "
-        "default — changes nobody: whoever it already holds stays held, nobody new is held, and "
-        "it lists who on would leave out (marathon.would_hold_out in the log); off ignores it "
-        "and lets its holds go. Pings and the role audit are not affected",
+        "which rule marathons act on (role_audit_member_role_ids): on leaves everyone without "
+        "a Member role, or no longer in the server, out of BaF; test — the default — keeps the "
+        "earlier rule acting (a timed-role holder with no Member role is left out) and lists "
+        "who on would leave out (marathon.would_hold_out in the log); off leaves out nobody by "
+        "either rule. Pings and the role audit are not affected",
     ),
     MARATHON_HOST_HIGHLIGHTS_KEY: (
         "bool",
