@@ -206,6 +206,26 @@ async def test_actions_returns_the_last_rows_newest_first(bot, db, sign_in, fake
     assert body["limit"] == 2
 
 
+async def test_a_would_hold_out_row_from_the_retired_shadow_still_lists_on_the_logs_page(
+    bot, db, sign_in, fakes
+):
+    await db.conn.execute(
+        "INSERT INTO action_log(guild_id, at, kind, details) "
+        "VALUES (?, '2026-12-16T00:00:00+00:00', 'marathon.would_hold_out', ?)",
+        (fakes.GUILD_ID, json.dumps({"members": [9001], "new": [], "names": ["Sky"]})),
+    )
+    await db.conn.commit()
+    bot.db = db
+    client = client_for(bot)
+    sign_in(client)
+
+    for params in ({}, {"feature": "marathon"}, {"kind": "marathon.would_hold_out"}):
+        body = client.get("/api/actions", params={**params, "details": 1}).json()
+        (row,) = [one for one in body["actions"] if one["kind"] == "marathon.would_hold_out"]
+        assert row["feature"] == "marathon" and row["important"] is False, params
+        assert row["details"]["members"] == [9001], params
+
+
 async def test_actions_withholds_details_unless_they_are_asked_for(bot, db, sign_in, fakes):
     """F13: the blob can hold anything a feature put in it; the page never shows it."""
     await db.conn.execute(
