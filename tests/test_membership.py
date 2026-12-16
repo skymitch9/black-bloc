@@ -50,7 +50,7 @@ def test_the_roster_tells_off_unknown_member_and_not_a_member_apart():
     crowd = guild(person(1, MEMBER), person(2), person(3, MEMBER, bot=True))
 
     on = membership.roster(crowd, Store([MEMBER]))
-    assert on.on and on.members == {1}
+    assert on.on and on.members == {1, 3}
     assert on.standing(1) is True and on.standing(2) is False and on.standing(99) is False
 
     off = membership.roster(crowd, Store([]))

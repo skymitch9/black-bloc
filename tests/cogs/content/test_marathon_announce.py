@@ -1818,3 +1818,59 @@ async def test_a_couch_only_runner_post_already_pinned_comes_off_when_the_switch
     row = await run_named(bot, marathon, "Yakuza")
     assert not row["post_pinned"]
     assert "couch" in await because_logged(bot, "marathon.runner_post_unpinned")
+
+
+async def test_at_ready_a_non_member_stored_as_baf_is_held_out_and_their_highlight_comes_down(
+    bot, cog, monkeypatch
+):
+    marathon, post = await member_rule_ready(bot, cog)
+    bot.guild.chunked = False
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
+    assert await sky_is_ours(bot, marathon) and "took down" not in post.content
+
+    async def no_tick():
+        return None
+
+    monkeypatch.setattr(cog, "tick_once", no_tick)
+    bot.guilds = [bot.guild]
+    bot.guild.chunked = True
+    await cog.on_ready()
+
+    assert not await sky_is_ours(bot, marathon) and "took down" in post.content
+    assert (await details_of(bot.db, "marathon.role_opted_out"))["members"] == [SKY]
+
+
+async def test_a_member_who_leaves_is_held_out_at_once_and_a_non_member_leaving_changes_nothing(
+    bot, cog
+):
+    marathon, post = await member_rule_ready(bot, cog, MEMBER_R)
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
+    leaving = sky_wearing(MEMBER_R)
+    leaving.guild = bot.guild
+    assert await sky_is_ours(bot, marathon)
+
+    wear(bot)
+    await cog.on_member_remove(leaving)
+
+    assert not await sky_is_ours(bot, marathon) and "took down" in post.content
+    rows = len(await kinds(bot.db))
+    guest = sky_wearing()
+    guest.guild = bot.guild
+    await cog.on_member_remove(guest)
+    assert len(await kinds(bot.db)) == rows
+
+
+def test_a_schedule_change_carries_the_stored_hold_into_the_rematch():
+    from black_bloc.marathon_sources import Person
+
+    row = {"people": json.dumps([
+        {"name": "Sky", "part": "runner", "user_id": None, mt.NOT_OURS: "role",
+         mt.NOT_OURS_ID: SKY},
+        {"name": "Mo", "part": "runner", "user_id": 8},
+    ])}
+    run = SimpleNamespace(people=(Person("Sky", "sky", "runner"), Person("Mo", None, "runner")))
+
+    merged = cogmod._merged_people(row, run)
+
+    assert merged[0]["user_id"] is None and merged[0][mt.NOT_OURS_ID] == SKY
+    assert merged[1]["user_id"] == 8 and mt.NOT_OURS_ID not in merged[1]

@@ -120,9 +120,17 @@ async def test_the_member_rule_lands_on_the_opted_out_list_in_its_own_words(
     before = await roll_up(web, web.guild)
     assert "50" not in {one["user_id"] for one in before["people"]}
 
+    wf.member(web.guild, 52, name="lurker").roles[:] = []
+    await web.db.conn.execute(
+        "INSERT INTO marathon_people(guild_id, marathon_id, runner_name, user_id, added_at) "
+        "VALUES (?, NULL, 'guest', 50, '2026-12-16T00:00:00+00:00')",
+        (wf.GUILD_ID,),
+    )
+    await web.db.conn.commit()
     await web.store.set(wf.GUILD_ID, "role_audit_member_role_ids", [6500])
     found = await roll_up(web, web.guild)
 
+    assert "52" not in {one["user_id"] for one in found["people"]}
     guest, _ = chips_of(found, 50)
     assert guest["marathon_role"]["said"] == "not BaF (no Member role)"
     assert guest["marathon_role"]["rule"]["move"] == "set"

@@ -93,7 +93,7 @@ def roster(guild: Any, store: Any) -> Roster:
         frozenset(
             int(member.id)
             for member in everyone(guild)
-            if not getattr(member, "bot", False) and is_member(member, roles)
+            if is_member(member, roles)
         ),
     )
 

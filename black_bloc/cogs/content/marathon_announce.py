@@ -3,6 +3,7 @@ each run's own answer and who is written without an @."""
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import discord
@@ -72,6 +73,8 @@ from .marathon import (
     update_marathon,
     update_run,
 )
+
+log = logging.getLogger(__name__)
 
 LABEL_KEYS = {
     ma.IN: MARATHON_ANNOUNCE_BUTTON_RUN_IN_KEY,
@@ -585,6 +588,34 @@ async def member_rule_flipped(bot: Any, guild: Any, before: Any, after: Any) -> 
     await role_rematch(bot, guild, via=VIA_DISCORD)
 
 
+async def member_left(bot: Any, member: Any) -> None:
+    """A Member left the server: they are not BaF any more."""
+    guild = getattr(member, "guild", None)
+    if guild is None or getattr(member, "bot", False) or not bot.db.is_connected:
+        return
+    if not membership.is_member(member, membership.role_ids(bot.store, guild.id)):
+        return
+    if int(member.id) in await baf_overrides(bot.db):
+        return
+    await role_rematch(bot, guild, via=VIA_DISCORD)
+
+
+async def members_loaded(bot: Any) -> None:
+    """At ready, once Discord has sent the member list: the Member rule is applied to everyone."""
+    for guild in list(getattr(bot, "guilds", None) or ()):
+        if not membership.role_ids(bot.store, guild.id) or not membership.loaded(guild):
+            continue
+        try:
+            await role_rematch(bot, guild, via=VIA_DISCORD)
+        except Exception as exc:
+            log.warning(
+                "marathon member rule: the ready rematch of %s failed - %s: %s",
+                guild.id,
+                type(exc).__name__,
+                exc,
+            )
+
+
 async def clear_by_optout(bot: Any, guild: Any, member: Any) -> bool:
     """Latest act wins: the person put the opt-out role on after staff counted them in."""
     cur = await bot.db.conn.execute(
@@ -665,6 +696,12 @@ def override_reason(bot: Any, guild: Any, row: Any) -> str:
     return reason or words(bot, guild.id, MARATHON_BAF_OVERRIDE_NO_REASON_KEY)
 
 
+async def known_ids(bot: Any, guild: Any) -> tuple[set[int], set[int]]:
+    """(matched, paired): who a marathon's runs name and who a pairing names."""
+    paired = {int(row["user_id"]) for row in await pairings_of(bot.db, guild.id)}
+    return (await matched_ids(bot, guild), paired)
+
+
 async def matched_ids(bot: Any, guild: Any) -> set[int]:
     """Every real person on a run of an active marathon, matched or held out."""
     found: set[int] = set()
@@ -684,8 +721,7 @@ async def member_rule_state(bot: Any, guild: Any) -> dict[str, Any]:
     Member rule; read even while it is off."""
     roster = membership.roster(guild, bot.store)
     overrides = await baf_overrides(bot.db)
-    matched = await matched_ids(bot, guild)
-    paired = {int(row["user_id"]) for row in await pairings_of(bot.db, guild.id)}
+    matched, paired = await known_ids(bot, guild)
     loaded = membership.loaded(guild)
     people = []
     for member_id in sorted(matched | paired | set(overrides)):
@@ -834,7 +870,10 @@ __all__ = [
     "override_reason",
     "ours_and_held",
     "held_said",
+    "known_ids",
+    "member_left",
     "member_roles_changed",
+    "members_loaded",
     "member_rule_flipped",
     "member_rule_state",
     "optout_except_state",

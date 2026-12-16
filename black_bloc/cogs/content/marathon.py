@@ -1841,12 +1841,21 @@ class Marathons(commands.Cog):
         if not self.bot.db.is_connected:
             return
         await self._reconciler.run(self.tick_once, skip_if_recent=True)
+        from .marathon_announce import members_loaded
+
+        await members_loaded(self.bot)
 
     @commands.Cog.listener()
     async def on_member_update(self, before: Any, after: Any) -> None:
         from .marathon_announce import member_roles_changed
 
         await member_roles_changed(self.bot, before, after)
+
+    @commands.Cog.listener()
+    async def on_member_remove(self, member: Any) -> None:
+        from .marathon_announce import member_left
+
+        await member_left(self.bot, member)
 
     # --- the minute tick --------------------------------------------------------------------
 
@@ -3977,13 +3986,19 @@ def _merged_people(row: Any, run: Any) -> list[dict[str, Any]]:
     """The fresh names with yesterday's matches kept, so rematch can say who is NEWLY ours."""
     before = {(one.get("name"), one.get("part")): one for one in mt.people_of(row)}
     kept = [
-        one | {"user_id": before.get((one["name"], one["part"]), {}).get("user_id")}
-        for one in _raw_people(run)
+        one | carried(before.get((one["name"], one["part"]), {})) for one in _raw_people(run)
     ]
     for one in kept:
         if before.get((one["name"], one["part"]), {}).get("counts") is False:
             one["counts"] = False
     return kept
+
+
+def carried(prior: dict[str, Any]) -> dict[str, Any]:
+    found = {"user_id": prior.get("user_id")}
+    if prior.get(mt.NOT_OURS_ID):
+        found[mt.NOT_OURS_ID] = prior[mt.NOT_OURS_ID]
+    return found
 
 
 def _runners_text(run: Any) -> str:

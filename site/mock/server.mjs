@@ -4257,7 +4257,8 @@ route('GET', '/api/members/optouts', (context) => {
     if (!found.has(key)) found.set(key, []);
     found.get(key).push({ source, said, marathons: [], rule: null, ...extra });
   };
-  for (const userId of [...marathonNotOurs()].sort()) {
+  const known = marathonKnownIds();
+  for (const userId of [...marathonNotOurs()].filter((id) => marathonHeldRole(id) || known.matched.has(id) || known.paired.has(id)).sort()) {
     const rule = marathonBafRule({ held: userId });
     add(userId, 'marathon_role', rule.said, { rule });
   }
@@ -10129,9 +10130,8 @@ function marathonHeldSaid(userId) {
   return marathonWords('marathon_not_baf_role_word').split('{role}').join(role ? role.name : '');
 }
 
-function marathonMemberRule() {
-  const members = marathonMemberRoles();
-  const kept = new Set(marathonBafOverrides().map((one) => String(one.user_id)));
+// cogs/content/marathon_announce.known_ids: who an active marathon's runs name, and who a pairing names.
+function marathonKnownIds() {
   const matched = new Set();
   for (const row of state.marathons.filter((one) => one.active)) {
     for (const run of marathonRunsOf(row.id)) {
@@ -10140,7 +10140,13 @@ function marathonMemberRule() {
       }
     }
   }
-  const paired = new Set(state.marathonPeople.map((one) => String(one.user_id)));
+  return { matched, paired: new Set(state.marathonPeople.map((one) => String(one.user_id))) };
+}
+
+function marathonMemberRule() {
+  const members = marathonMemberRoles();
+  const kept = new Set(marathonBafOverrides().map((one) => String(one.user_id)));
+  const { matched, paired } = marathonKnownIds();
   const ids = [...new Set([...matched, ...paired, ...kept])].sort();
   const people = ids.map((id) => ROSTER.find((one) => one.id === id) || { id, bot: false, role_ids: null }).filter((row) => !row.bot).map((row) => ({
     user_id: row.id,
