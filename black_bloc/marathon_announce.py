@@ -284,23 +284,30 @@ class NotOurs(frozenset):
 
     kept: frozenset[int]
     roster: membership.Roster | None
+    frozen: bool
 
-    def __new__(cls, held: Any = (), kept: Any = (), roster: Any = None) -> NotOurs:
+    def __new__(
+        cls, held: Any = (), kept: Any = (), roster: Any = None, frozen: bool = False
+    ) -> NotOurs:
         spared = frozenset(int(one) for one in kept or ())
         made = super().__new__(cls, (int(one) for one in held or () if int(one) not in spared))
         made.kept = spared
         made.roster = roster
+        made.frozen = frozen
         return made
 
     def holds(self, user_id: Any, was_held: bool = False) -> bool:
-        """Left unmatched; while the member list is not loaded the stored answer stands."""
+        """Left unmatched; while the member list is not loaded, or the rule is frozen, the stored
+        answer stands."""
         found = int(user_id)
         if found in self.kept:
             return False
         if frozenset.__contains__(self, found):
             return True
         standing = self.roster.standing(found) if self.roster is not None else True
-        return was_held if standing is None else not standing
+        if standing is None:
+            return was_held
+        return was_held and not standing if self.frozen else not standing
 
 
 def rule_mode(store: Any, guild_id: Any) -> str:
@@ -308,8 +315,9 @@ def rule_mode(store: Any, guild_id: Any) -> str:
 
 
 def acting_roster(guild: Any, store: Any) -> membership.Roster:
-    """The Member rule as marathons act on it: off unless marathon_member_rule_mode is on."""
-    if not membership.role_ids(store, guild.id) or rule_mode(store, guild.id) != RULE_ON:
+    """The Member rule as marathons read it: off while marathon_member_rule_mode is off."""
+    mode = rule_mode(store, guild.id) if membership.role_ids(store, guild.id) else None
+    if mode not in (RULE_ON, RULE_SHADOW):
         return membership.Roster(frozenset(), None)
     return membership.roster(guild, store)
 
@@ -317,9 +325,12 @@ def acting_roster(guild: Any, store: Any) -> membership.Roster:
 def not_ours(guild: Any, store: Any, overrides: Any) -> NotOurs:
     """Who is not BaF in marathons: everyone wearing a role of marathon_optout_role_ids and none of
     marathon_optout_except_role_ids, and, while the rule is on, everyone who is not a Member
-    (`membership`), less the people staff count as BaF anyway."""
+    (`membership`), less the people staff count as BaF anyway. In shadow the rule is frozen: a
+    stored hold stands while the person is still not a Member, and nobody new is held."""
     roster = acting_roster(guild, store)
-    return NotOurs(optout_holders(guild, store) | non_members(guild, roster), overrides, roster)
+    frozen = roster.on and rule_mode(store, guild.id) == RULE_SHADOW
+    listed = optout_holders(guild, store) | (set() if frozen else non_members(guild, roster))
+    return NotOurs(listed, overrides, roster, frozen)
 
 
 def held_role(member: Any, role_ids: Any) -> Any:

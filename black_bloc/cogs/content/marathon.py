@@ -1066,9 +1066,7 @@ async def pair_runner(
             actor_id(actor),
             twitch_login,
         )
-        await cog.rematch(guild, marathon)
-        await sync_runs(bot, guild, marathon, actor=actor)
-        await cog.sync_board(guild, await get_marathon(bot.db, guild.id, marathon["id"]))
+        await rematched(bot, guild, marathon, actor, via=via)
     await log_action(
         bot,
         guild,
@@ -1099,9 +1097,7 @@ async def unpair_runner(
     cog = cog_of(bot)
     async with cog.lock(marathon["id"]):
         await delete_pairing(bot.db, pairing["id"])
-        await cog.rematch(guild, marathon)
-        await sync_runs(bot, guild, marathon, actor=actor)
-        await cog.sync_board(guild, await get_marathon(bot.db, guild.id, marathon["id"]))
+        await rematched(bot, guild, marathon, actor, via=via)
     await log_action(
         bot,
         guild,
@@ -1122,9 +1118,14 @@ async def unpair_runner(
     return Outcome(True, said)
 
 
-async def rematched(bot: Any, guild: Any, marathon: Any, actor: Any) -> None:
+async def rematched(
+    bot: Any, guild: Any, marathon: Any, actor: Any, *, via: str = VIA_DISCORD
+) -> None:
+    """A staff move re-matched one marathon, already locked; the rules' follow-up runs too."""
+    from .marathon_announce import rule_rematch
+
     cog = cog_of(bot)
-    await cog.rematch(guild, marathon)
+    await rule_rematch(bot, guild, [marathon], actor=actor, via=via, locked=True)
     await sync_runs(bot, guild, marathon, actor=actor)
     await cog.sync_board(guild, await get_marathon(bot.db, guild.id, marathon["id"]))
 
@@ -1154,13 +1155,13 @@ async def set_pairing_login(
     cog = cog_of(bot)
     async with cog.lock(marathon["id"]):
         await set_pairing_login_row(bot.db, pairing["id"], login)
-        await rematched(bot, guild, marathon, actor)
+        await rematched(bot, guild, marathon, actor, via=via)
     if pairing["marathon_id"] is None:
         for other in await list_marathons(bot.db, guild.id):
             if int(other["id"]) == int(marathon["id"]) or not other["active"]:
                 continue
             async with cog.lock(other["id"]):
-                await rematched(bot, guild, other, actor)
+                await rematched(bot, guild, other, actor, via=via)
     await log_action(
         bot,
         guild,

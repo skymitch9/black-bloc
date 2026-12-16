@@ -793,3 +793,20 @@ def test_a_baf_name_is_announced_by_the_defaults_always_plain_and_carries_no_mov
         "Sky: not announced — runners are off"
     ]
     assert ma.state_lines(row, ma.Policy(), STATE_WORDS, only=-4) == []
+
+
+def test_in_shadow_the_member_rule_is_frozen_and_the_opt_out_role_still_acts():
+    found = ma.not_ours(member_crowd(), Keys([50], [MEMBER], mode="shadow"), {4})
+
+    assert found == frozenset({5})
+    assert found.holds(1, was_held=True) and not found.holds(1, was_held=False)
+    assert found.holds(LEFT, was_held=True) and not found.holds(LEFT)
+    assert not found.holds(2, was_held=True) and not found.holds(4, was_held=True)
+    assert found.holds(5)
+
+
+def test_off_lets_every_member_rule_hold_go():
+    found = ma.not_ours(member_crowd(), Keys([], [MEMBER], mode="off"), ())
+
+    assert found == frozenset()
+    assert not found.holds(1, was_held=True) and not found.holds(LEFT, was_held=True)

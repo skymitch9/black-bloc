@@ -4259,7 +4259,10 @@ route('GET', '/api/members/optouts', (context) => {
     found.get(key).push({ source, said, marathons: [], rule: null, ...extra });
   };
   const known = marathonKnownIds();
-  for (const userId of [...marathonNotOurs()].filter((id) => marathonHeldRole(id) || known.matched.has(id) || known.paired.has(id)).sort()) {
+  const notOurs = marathonNotOurs();
+  const stored = marathonHeldIds();
+  const shown = new Set([...ROSTER.filter((row) => marathonHeldRole(row.id)).map((row) => row.id), ...known.matched, ...known.paired]);
+  for (const userId of [...shown].filter((id) => ROSTER.some((row) => row.id === id && !row.bot) && notOurs.has(id, stored.has(id))).sort()) {
     const rule = marathonBafRule({ held: userId });
     add(userId, 'marathon_role', rule.said, { rule });
   }
@@ -10055,7 +10058,7 @@ function marathonRematch(row) {
       delete rest.not_ours_id;
       delete rest.baf_name;
       if (Number(userId) < 0) rest.baf_name = true;
-      if (userId && Number(userId) > 0 && notOurs.has(String(userId))) {
+      if (userId && Number(userId) > 0 && notOurs.has(String(userId), String(one.not_ours_id || '') === String(userId))) {
         rest.not_ours = 'role';
         rest.not_ours_id = String(userId);
         userId = null;
@@ -10120,13 +10123,29 @@ function marathonLeftByMemberRule(userId) {
   return state.settings.get('marathon_member_rule_mode') === 'on' && marathonWouldHold(userId);
 }
 
-// Iterating lists the people in the server; `has` also answers for someone who has left.
+// Iterating lists the people in the server; `has` also answers for someone who has left. In
+// shadow the Member rule is frozen: a stored hold (`wasHeld`) stands while they are not a Member.
 function marathonNotOurs() {
   const kept = new Set(marathonBafOverrides().map((one) => String(one.user_id)));
+  const frozen = state.settings.get('marathon_member_rule_mode') === 'shadow';
   const held = new Set(ROSTER.filter((row) => !row.bot && (marathonHeldRole(row.id) || marathonLeftByMemberRule(row.id)) && !kept.has(row.id)).map((row) => row.id));
   const listed = held.has.bind(held);
-  held.has = (userId) => !kept.has(String(userId)) && (listed(String(userId)) || marathonLeftByMemberRule(userId));
+  held.has = (userId, wasHeld = false) => {
+    const id = String(userId);
+    if (kept.has(id)) return false;
+    if (listed(id)) return true;
+    return frozen ? wasHeld && marathonWouldHold(id) : marathonLeftByMemberRule(id);
+  };
   return held;
+}
+
+// cogs/content/marathon_announce.held_ids: who an active marathon's runs hold out today.
+function marathonHeldIds() {
+  const found = new Set();
+  for (const row of state.marathons.filter((one) => one.active)) {
+    for (const run of marathonRunsOf(row.id)) for (const one of run.people) if (one.not_ours_id) found.add(String(one.not_ours_id));
+  }
+  return found;
 }
 
 function marathonHeldSaid(userId) {
@@ -10157,6 +10176,7 @@ function marathonMemberRule() {
   const members = marathonMemberRoles();
   const kept = new Set(marathonBafOverrides().map((one) => String(one.user_id)));
   const { matched, paired } = marathonKnownIds();
+  const held = marathonHeldIds();
   const ids = [...new Set([...matched, ...paired, ...kept])].sort();
   const people = ids.map((id) => ROSTER.find((one) => one.id === id) || { id, bot: false, role_ids: null }).filter((row) => !row.bot).map((row) => ({
     user_id: row.id,
@@ -10168,6 +10188,7 @@ function marathonMemberRule() {
     paired: paired.has(row.id),
     override: kept.has(row.id),
     left_out: marathonWouldHold(row.id) && !kept.has(row.id),
+    held_now: held.has(row.id),
   }));
   people.sort((a, b) => a.member_name.toLowerCase().localeCompare(b.member_name.toLowerCase()) || a.user_id.localeCompare(b.user_id));
   return { member_role_ids: members, on: members.length > 0, mode: state.settings.get('marathon_member_rule_mode'), loaded: true, people };

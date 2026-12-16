@@ -1255,6 +1255,7 @@ async def test_the_member_rule_preview_reads_while_off_and_the_rule_leaves_sky_o
         "paired": False,
         "override": False,
         "left_out": False,
+        "held_now": False,
     }
 
     member = str(wf.PLAIN_ROLE_ID)

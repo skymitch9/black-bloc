@@ -77,11 +77,13 @@ async def reach(bot: Any, guild: Any, marathon: Any) -> list[Any]:
     return found
 
 
-async def rematch_everywhere(bot: Any, guild: Any, marathon: Any, actor: Any) -> None:
+async def rematch_everywhere(
+    bot: Any, guild: Any, marathon: Any, actor: Any, *, via: str = VIA_DISCORD
+) -> None:
     cog = cog_of(bot)
     for one in await reach(bot, guild, marathon):
         async with cog.lock(one["id"]):
-            await rematched(bot, guild, one, actor)
+            await rematched(bot, guild, one, actor, via=via)
 
 
 async def checked(bot: Any, guild: Any, marathon: Any, runner_name: Any) -> tuple[str, Any]:
@@ -167,7 +169,7 @@ async def mark_baf_name(
             "via": via,
         },
     )
-    await rematch_everywhere(bot, guild, marathon, actor)
+    await rematch_everywhere(bot, guild, marathon, actor, via=via)
     return Outcome(True, mt.BAF_NAME_MARKED.format(runner=name), value=name_id)
 
 
@@ -189,7 +191,7 @@ async def unmark_baf_name(
             "via": via,
         },
     )
-    await rematch_everywhere(bot, guild, marathon, actor)
+    await rematch_everywhere(bot, guild, marathon, actor, via=via)
     return Outcome(True, mt.BAF_NAME_UNMARKED.format(runner=row["runner_name"]))
 
 

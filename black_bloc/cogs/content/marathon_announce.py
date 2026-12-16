@@ -528,34 +528,38 @@ async def rule_rematch(
     actor: Any = None,
     via: str = VIA_DISCORD,
     read: bool = False,
+    locked: bool = False,
 ) -> dict[str, Any]:
     """The one follow-up of a rematch: whoever a rule now holds out or lets back has their public
-    posts follow the opt-out's own path, logged once. `read`: a schedule read, already locked."""
+    posts follow the opt-out's own path, logged once. `locked`: the caller holds the marathon's
+    lock and syncs its runs; `read`: a schedule read, where only the rules' moves are followed."""
     cog = cog_of(bot)
+    locked = locked or read
     found: dict[str, Any] = {"out": [], "in": [], "marathons": [], "matched": 0}
     went_out: set[int] = set()
     came_in: set[int] = set()
     for listed in marathons:
-        async with nullcontext() if read else cog.lock(listed["id"]):
+        async with nullcontext() if locked else cog.lock(listed["id"]):
             fresh = await get_marathon(bot.db, guild.id, listed["id"])
             if fresh is None:
                 continue
             ours, held = ours_and_held(await runs_of(bot.db, fresh["id"]))
             found["matched"] += await cog.rematch(guild, fresh)
             now_ours, now_held = ours_and_held(await runs_of(bot.db, fresh["id"]))
-            out, back = (now_held - held) & ours, held - now_held
-            moved = out | back
+            moved = held ^ now_held
             if ours == now_ours and not moved:
                 continue
             found["marathons"].append(int(fresh["id"]))
-            went_out |= out
-            came_in |= back
+            went_out |= now_held - held
+            came_in |= held - now_held
+            if moved and not read:
+                moved |= ours ^ now_ours
             fresh = await get_marathon(bot.db, guild.id, fresh["id"])
-            if not read:
+            if not locked:
                 await sync_runs(bot, guild, fresh, actor=actor)
             if moved:
                 await followed(cog, guild, fresh, moved, actor=actor, via=via)
-            if not read:
+            if not locked:
                 await cog.sync_board(guild, fresh)
     found["out"] = sorted(went_out)
     found["in"] = sorted(came_in)
@@ -589,7 +593,11 @@ async def note_would_hold(bot: Any, guild: Any) -> None:
         bot,
         guild,
         "marathon.would_hold_out",
-        details={"members": members, "names": [one["member_name"] for one in would]},
+        details={
+            "members": members,
+            "new": sorted(int(one["user_id"]) for one in would if not one["held_now"]),
+            "names": [one["member_name"] for one in would],
+        },
     )
 
 
@@ -785,12 +793,22 @@ async def matched_ids(bot: Any, guild: Any, *, active_only: bool = True) -> set[
     return found
 
 
+async def held_ids(bot: Any, guild: Any) -> set[int]:
+    """Everyone a run of an active marathon holds out today."""
+    found: set[int] = set()
+    for listed in await list_marathons(bot.db, guild.id):
+        if listed["active"]:
+            found |= ours_and_held(await runs_of(bot.db, listed["id"]))[1]
+    return found
+
+
 async def member_rule_state(bot: Any, guild: Any) -> dict[str, Any]:
     """Everyone a marathon matched or pairs, and everyone staff count as BaF anyway, against the
     Member rule; read even while it is off."""
     roster = membership.roster(guild, bot.store)
     overrides = await baf_overrides(bot.db)
     matched, paired = await known_ids(bot, guild)
+    held = await held_ids(bot, guild)
     loaded = membership.loaded(guild)
     people = []
     for member_id in sorted(matched | paired | set(overrides)):
@@ -809,6 +827,7 @@ async def member_rule_state(bot: Any, guild: Any) -> dict[str, Any]:
                 "paired": member_id in paired,
                 "override": member_id in overrides,
                 "left_out": standing is False and member_id not in overrides,
+                "held_now": member_id in held,
             }
         )
     people.sort(key=lambda one: (one["member_name"].lower(), one["user_id"]))
@@ -949,6 +968,7 @@ __all__ = [
     "member_rule_flipped",
     "member_rule_state",
     "optout_except_state",
+    "held_ids",
     "note_would_hold",
     "role_rematch",
     "roles_changed",
