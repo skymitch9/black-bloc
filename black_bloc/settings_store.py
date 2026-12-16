@@ -8236,9 +8236,9 @@ MARATHON_SETTINGS: dict[str, tuple[str, Any, str]] = {
         "shadow",
         "whether marathons act on the Member rule (role_audit_member_role_ids): on leaves "
         "everyone without a Member role, or no longer in the server, out of BaF; test — the "
-        "default — changes nobody and only lists who would be left out "
-        "(marathon.would_hold_out in the log); off ignores it. Pings and the role audit are "
-        "not affected",
+        "default — changes nobody: whoever it already holds stays held, nobody new is held, and "
+        "it lists who on would leave out (marathon.would_hold_out in the log); off ignores it "
+        "and lets its holds go. Pings and the role audit are not affected",
     ),
     MARATHON_HOST_HIGHLIGHTS_KEY: (
         "bool",
