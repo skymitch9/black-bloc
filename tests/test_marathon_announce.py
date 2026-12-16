@@ -795,49 +795,6 @@ def test_a_baf_name_is_announced_by_the_defaults_always_plain_and_carries_no_mov
     assert ma.state_lines(row, ma.Policy(), STATE_WORDS, only=-4) == []
 
 
-def test_in_shadow_the_timed_rule_acts_and_the_opt_out_role_with_it():
-    found = ma.not_ours(member_crowd(), Keys([50], [MEMBER], mode="shadow"), {4}, [RUNNER])
-
-    assert found == frozenset({1, 5})
-    assert found.holds(1) and found.holds(5)
-    assert not found.holds(4, was_held=True) and not found.holds(3, was_held=True)
-    assert not found.holds(LEFT, was_held=True) and not found.holds(LEFT)
-
-
-def test_in_shadow_with_no_timed_list_only_the_opt_out_role_acts():
-    found = ma.not_ours(member_crowd(), Keys([50], [MEMBER], mode="shadow"), ())
-
-    assert found == frozenset({5})
-    assert not found.holds(1, was_held=True) and not found.holds(4)
-
-
-def test_in_shadow_an_unloaded_member_list_keeps_each_stored_answer():
-    found = ma.not_ours(
-        member_crowd(chunked=False), Keys([], [MEMBER], mode="shadow"), (), [RUNNER]
-    )
-
-    assert found == frozenset({1, 5})
-    assert found.holds(LEFT, was_held=True) and not found.holds(LEFT)
-    assert found.holds(3, was_held=True) and not found.holds(4)
-
-
-def test_the_timed_list_is_read_by_no_mode_but_shadow():
-    for mode in ("on", "off"):
-        keys = Keys([], [MEMBER], mode=mode)
-        on = ma.not_ours(member_crowd(), keys, (), [RUNNER])
-        assert on == ma.not_ours(member_crowd(), keys, ())
-
-
-def test_left_by_member_rule_needs_both_lists_a_timed_role_and_no_member_role():
-    assert ma.left_by_member_rule(member(1, RUNNER), [MEMBER], [RUNNER])
-    assert not ma.left_by_member_rule(member(1, RUNNER, MEMBER), [MEMBER], [RUNNER])
-    assert not ma.left_by_member_rule(member(1, 70), [MEMBER], [RUNNER])
-    assert not ma.left_by_member_rule(member(1, RUNNER), [], [RUNNER])
-    assert not ma.left_by_member_rule(member(1, RUNNER), [MEMBER], [])
-    assert not ma.left_by_member_rule(member(1, RUNNER, bot=True), [MEMBER], [RUNNER])
-    assert ma.member_rule_holders(member_crowd(), [MEMBER], [RUNNER]) == {1, 5}
-
-
 def test_off_lets_every_member_rule_hold_go():
     found = ma.not_ours(member_crowd(), Keys([], [MEMBER], mode="off"), ())
 

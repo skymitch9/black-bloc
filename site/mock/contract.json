@@ -7210,7 +7210,7 @@
       "method": "GET",
       "path": "/api/marathons/member-rule",
       "read_by": [
-        "the conductor, with the operator token: who a marathon matched or pairs that the Member rule (role_audit_member_role_ids) leaves out of BaF, or would while marathon_member_rule_mode is shadow, and who a staff override keeps in"
+        "the conductor, with the operator token: who a marathon matched or pairs that the Member rule (role_audit_member_role_ids) leaves out of BaF while marathon_member_rule_mode is on, and who a staff override keeps in"
       ],
       "shape": "object",
       "keys": [

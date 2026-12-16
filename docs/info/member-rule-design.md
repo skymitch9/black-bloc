@@ -1,15 +1,11 @@
 # The Member rule — only someone wearing the Member role is BaF
 
 > **Audience:** the conductor, the build agent, reviewers. **Status:** TRACKED. **Last verified: 2026-12-16** — against
-> branch `member-role-universal` (off `main` `ab16f23f`) by the hermetic suite and the mock check. ⚠️ **NOT checked:**
-> the live server, the live database, Discord, a browser. Secret NAMES only.
-> **State: 🔨 BUILT on branch `member-role-universal`, NOT merged, NOT deployed.** With the mode `on` it replaces the
-> 2026-11-24 timed-role rule; in **`shadow` (the default) the timed rule is still the one that ACTS**, exactly as on
-> `main` (round three, 2026-12-16 — below). The review's four fixes (2026-12-16) are in: the rule ships in
-> **shadow**, a key nobody wears cannot tell, one follow-up for every rematch path, and staff can count a leaver in.
-> Round two's "shadow freezes stored holds" leaked (a new run row, a re-made pairing, a fresh match, a first read, a
-> respelled name all had no stored mark) and is gone. The old timed-rule code is deleted only after the owner turns
-> the rule `on` and signs off — NOT in this build.
+> branch `timed-rule-removal` (off `main` `fc4bd173`) by the hermetic suite, the mock check and a differential run
+> against `fc4bd173` (below). ⚠️ **NOT checked:** the live server, the live database, Discord, a browser. Secret NAMES only.
+> **State:** the rule shipped in v291 in shadow; the owner turned it **`on`** and signed off on 2026-12-16. Branch
+> `timed-rule-removal` (NOT merged, NOT deployed when written) deletes the earlier timed rule and the shadow mode:
+> the mode is now **`on` (default) or `off`**. The sections marked *history* describe v291 and are kept for the why.
 
 ## The ask, verbatim (owner, Wed 2026-12-16)
 
@@ -21,9 +17,9 @@ one place in the future"* — then *"someone has to have a member role to count 
 
 | What | Where |
 |---|---|
-| The Member role list | ONE key, `role_audit_member_role_ids` (`membership.KEY`). `marathon_member_role_ids` is retired: copied in once, its row LEFT in the database for the previous release, never read by this code. |
+| The Member role list | ONE key, `role_audit_member_role_ids` (`membership.KEY`). `marathon_member_role_ids` is retired: copied in once by schema 115, its row deleted by schema 116. |
 | "Is this person a Member" | `black_bloc/membership.py`: `role_list` / `role_ids` (the key), `is_member(member, roles)`, `loaded(guild)`, `roster(guild, store)` → `Roster.standing(user_id)` = True (a Member, or the key is blank) · False (not a Member, or not in a loaded server) · None (cannot tell: member list not loaded). |
-| Whether marathons act on it | `marathon_member_rule_mode`: `off` · `shadow` (**default**) · `on`. Read only by `marathon_announce.acting_roster` → `not_ours`. Pings and the role audit never read it. |
+| Whether marathons act on it | `marathon_member_rule_mode`: `on` (**default**) · `off`. Read only by `marathon_announce.acting_mode` → `not_ours`. Pings and the role audit never read it. A stored `shadow` (a v291-era backup) reads as `on` (`settings_store.READ_AS`, applied in `SettingsStore.load`; the row is not rewritten). |
 | Readers | marathons (`marathon_announce.not_ours`, while the mode is `on`), `pings_members` (`pings_member_only`), the role audit (`role_audit.skip_reason`, `role_audit_act.rule_for` / `refused`, `role_audit_rules`, `api/tools/role_audit.refusal_now`). |
 
 **Why that key:** it already had seven readers (pings, the audit, the API) against the marathon key's two, and it is
@@ -33,20 +29,25 @@ audit read exactly what they read before. The migration only touches marathons.
 **Schema 115** (`storage/db.py:_fold_the_member_roles`, run at boot before settings load, once, for a file below 115
 that has no `schema_meta` row `member_roles_folded`): per guild, the canonical key keeps its roles in order and gains
 any role only the marathon key listed (the union); a blank or missing canonical key takes the marathon key's roles.
-**It is a COPY:** the `marathon_member_role_ids` row stays, so the previous release (v290) booting on this file keeps
-its timed rule and its holds. The marker row is what makes it run once: v290 re-stamps `schema_version` to 114 (it
+**It is a COPY** (v291 left the `marathon_member_role_ids` row so v290 could still boot on the file). The marker row is what makes it run once: v290 re-stamps `schema_version` to 114 (it
 writes its own version on every boot and does not refuse a newer file — read from `main`'s `connect`, NOT drilled), so
 without the marker a redeploy after a rollback would fold again and re-add a role staff had since removed.
 `SettingsStore.load` skips the retired row with one `settings ignored: marathon_member_role_ids` warning per boot; the
 site's settings audit (`api/settings_api.audit_rows`) lists only registry keys, so it never shows. Measured live
 2026-12-16 (conductor, before this build): both keys held the same one role, so the union changes nothing there.
 
+**Schema 116** (`storage/db.py:_drop_the_retired_member_key`, branch `timed-rule-removal`): deletes every
+`marathon_member_role_ids` row, called right after the fold and only when the `member_roles_folded` marker exists, so
+it can never delete a row the fold has not copied. A backup from before v291 restored onto this code: 115 copies, 116
+deletes, the Member list ends in `role_audit_member_role_ids` (`tests/storage/test_db.py`). Before 116 nothing on `main`
+read the old key at runtime outside the fold (grep of `black_bloc/`, `site/`, `scripts/`, 2026-12-16). **After 116 v290
+is no longer a rollback target; v291 is, with no setting change first.**
+
 ## The marathon rule
 
 | Who | BaF in marathons? |
 |---|---|
-| `marathon_member_rule_mode` is `off` | neither member rule holds anybody; every hold either made is let go |
-| `marathon_member_rule_mode` is `shadow` | **main's timed rule acts**: someone in the server wearing a timed role and no Member role is not BaF; nobody else is held by a member rule (shadow lists who `on` would hold — below). The rest of this table is the `on` rule |
+| `marathon_member_rule_mode` is `off` | the Member rule holds nobody; every hold it made is let go. The rest of this table is the `on` rule |
 | Member key blank | the rule is OFF — nobody is left out by it (never "everyone") |
 | Member key set, but no human wears any of its roles (a deleted or mistyped role id, or a role nobody has) | **unchanged** — treated like an unloaded list, logged once as a warning (`membership.roster`) |
 | in the server, wears a Member role | yes, unless an opt-out role (not excused) leaves them out |
@@ -56,14 +57,11 @@ site's settings audit (`api/settings_api.audit_rows`) lists only registry keys, 
 | has a `marathon_baf_overrides` row (*Count as BaF anyway*) | yes — staff final say wins over everything, someone who has left included (the route accepts a leaver a run or a pairing names; a stranger's id is refused, `not_a_member`) |
 | a generic BaF name (`marathon_baf_names`, stand-in id `-row_id`) | yes — no member needed |
 
-It lives in the ONE computation: `marathon_announce.not_ours(guild, store, overrides, timed)` returns a `NotOurs` — a
-frozenset of the people in the server left out (opt-out holders + whoever the acting rule leaves out, less overrides;
-what the Members page lists). By `acting_mode` (None while the Member key is blank): `on` adds `non_members` and
-carries the `Roster`; `shadow` adds `member_rule_holders(guild, Member roles, timed)` — main's `left_by_member_rule`,
-restored, reading the Member roles through `membership` and the timed list from `timed_roles.role_ids` (passed in by
-`cogs/content/marathon.member_rule_timed`, read only in shadow) — and carries a blank roster only while the member
-list is not loaded. `NotOurs.holds(user_id, was_held)` gives the POSITIVE answer for anyone, someone who has left
-included (in shadow a leaver is BaF, as on main).
+It lives in the ONE computation: `marathon_announce.not_ours(guild, store, overrides)` returns a `NotOurs` — a
+frozenset of the people in the server left out (opt-out holders + whoever the rule leaves out, less overrides;
+what the Members page lists). `acting_mode` is `on` only while the Member key is set and the mode is `on`; then
+`not_ours` adds `non_members` and carries the `Roster`. `NotOurs.holds(user_id, was_held)` gives the POSITIVE answer
+for anyone, someone who has left included.
 `marathon.match_people` asks `holds` (through `left_out_by`), passing whether the stored person already carried
 `not_ours_id`, which is how an unloaded list keeps each stored answer. Every consumer of `cogs/content/marathon.not_ours_of`
 inherits it: the rematch, Hotfix (`marathon_feeds.people_on_blocks`), `baf_runs._matcher`, the Members page's Opted
@@ -74,19 +72,42 @@ The opt-out role and its excuse (`marathon_optout_except_role_ids`) are applied 
 (checklist 54). The words: an opt-out holder reads `marathon_not_baf_role_word`; anyone else held (not a Member, or
 gone) reads `marathon_not_baf_member_word`, `{role}` = the first Member role in stored order.
 
-## The mode — off, shadow, on (review fix 1)
+## The mode — on, off (review fix 1 shipped it three-way; history below)
 
-The live server already has the Member key set, so the rule as first built would have taken posts down at the first
-ready after deploy with nobody having seen the list. The house rule for enforcement changes is off → shadow → on, so:
+Review fix 1 (v291): the live server already had the Member key set, so the rule as first built would have taken posts
+down at the first ready after deploy with nobody having seen the list. The house rule for enforcement changes is
+off → shadow → on, so it shipped in shadow (history below); the owner turned it on 2026-12-16.
 
 | Mode | What happens in marathons |
 |---|---|
-| `off` | Neither member rule does anything. The opt-out role and its excuse apply as before. |
-| `shadow` (default) | **Main's timed rule ACTS, kept whole** (round three, 2026-12-16): a timed-role holder wearing no Member role is held, with main's triggers — the timed-list hooks in `cogs/community/role_menus.py` (`marathon_member_rule` → `timed_list_changed`) and main's listener test in `member_rule_flipped` (their timed standing flipped). Every person's standing and every post, pin, event and reminder is what `main` gives. The new rule only computes: `GET /api/marathons/member-rule` lists who `on` **would** leave out (`left_out`), with `held_now` for whoever a run actually holds today, plus `mode`; the log gets one `marathon.would_hold_out` row (`members`, `new` = not held today, `names`) each time that list changes — the last row is the memory, so a restart does not repeat it. Triggers `main` does not have (ready, a Member leaving, a Member-role move that leaves timed standing alone) only note that row in shadow; they never rematch. |
-| `on` | The rule as described above. |
+| `on` (default) | The rule as described above. |
+| `off` | The Member rule does nothing. The opt-out role and its excuse apply as before. |
 
 Changing the mode goes through the same path as a key change (`roles_changed` → `role_rematch`, with its
-`role_opted_out` / `role_opted_in` rows). `shadow` → `on`: the new rule is applied, posts follow. `on` → `shadow`: the
+`role_opted_out` / `role_opted_in` rows). To `off`: everyone held only by the Member rule is let back; anyone an
+opt-out role holds stays held. To `on`: the rule is applied, posts follow. A highlight staff took down by hand (the
+person's opt-out) comes back under no mode change.
+
+**Removing the timed rule** (`timed-rule-removal`, 2026-12-16): `left_by_member_rule`, `member_rule_holders`,
+`member_rule_timed`, `timed_list_changed`, the role_menus hooks, the `as_main` gate, the would-be note
+(`note_would_hold`, `marathon.would_hold_out`), the shadow branch of the Opted out list and the mock's copies are
+deleted. Old `marathon.would_hold_out` rows still list on the Logs page (the generic `.would_` path; it never had its
+own entry). **Measured against `fc4bd173`** with a throwaway differential (outside the repo): 150 random scenarios ×
+`on`/`off` (10 random steps each: pairings, unpairings, overrides incl. leavers, role moves, leaving, list
+loaded/unloaded, rematches, schedule reads, mode and key flips, a timed-list change, ready, a tick) plus 150 × `on`/`off`
+that start from run rows holding the timed rule's people — **600 scenarios, 6,900 snapshots of every run's people,
+the preview payload, the Opted out list, new log rows and the highlight posts: identical.** The one intended
+difference is the default: a guild with no stored mode moves from `shadow` to `on`.
+
+### History — the three-way mode in v291
+
+| Mode | What happened in marathons |
+|---|---|
+| `off` | Neither member rule did anything. |
+| `shadow` (v291 default) | **Main's timed rule ACTS, kept whole** (round three, 2026-12-16): a timed-role holder wearing no Member role is held, with main's triggers — the timed-list hooks in `cogs/community/role_menus.py` (`marathon_member_rule` → `timed_list_changed`) and main's listener test in `member_rule_flipped` (their timed standing flipped). Every person's standing and every post, pin, event and reminder is what `main` gives. The new rule only computes: `GET /api/marathons/member-rule` lists who `on` **would** leave out (`left_out`), with `held_now` for whoever a run actually holds today, plus `mode`; the log gets one `marathon.would_hold_out` row (`members`, `new` = not held today, `names`) each time that list changes — the last row is the memory, so a restart does not repeat it. Triggers `main` does not have (ready, a Member leaving, a Member-role move that leaves timed standing alone) only note that row in shadow; they never rematch. |
+| `on` | The rule as described above. |
+
+In v291 a mode change went through the same path. `shadow` → `on`: the new rule is applied, posts follow. `on` → `shadow`: the
 timed rule takes back over — someone held only by the new rule is let back (rows and posts follow), someone the timed
 rule holds stays held. To `off`: everyone held only by a member rule is let back; anyone an opt-out role holds stays
 held. A highlight staff took down by hand (the person's opt-out) comes back under no mode change.
@@ -117,15 +138,16 @@ unpair and logging `role_opted_*` rows for pairings; that is now `on`/`off` beha
 `test_in_shadow_unpairing_a_held_person_leaves_their_highlight_down_as_on_main`. NOT compared: Discord scheduled
 events (the fixture makes none) and anything outside the marathon cog.
 
-**Removing the old code** (`left_by_member_rule`, `member_rule_holders`, `member_rule_timed`, `timed_list_changed`, the
-role_menus hooks, the retired settings row) comes after the owner turns the mode `on` and signs off — a later build.
+**Removing the old code** came after the owner turned the mode `on` and signed off: branch `timed-rule-removal`
+(above). It deleted the shadow legs of the `test_main_rule_*` tests, `main_holds`, `noted_only` and
+`test_in_shadow_unpairing_a_held_person_leaves_their_highlight_down_as_on_main`; the `on` legs stay.
 
 ## Re-match
 
 All rematches the rules cause go through ONE follow-up, `cogs/content/marathon_announce.rule_rematch`: before/after
 `ours_and_held`, `followed()` on the people a rule moved (`held ^ now_held`; outside a schedule read, when anyone moved,
 also whoever stopped or started being BaF on it, so a pairing that hands a run to a held person takes their highlight
-down), the `role_opted_out` / `role_opted_in` row, and, in shadow, the would-hold row (`note_would_hold`). A schedule read follows only
+down), and the `role_opted_out` / `role_opted_in` row. A schedule read follows only
 `held ^ now_held`, so it cannot put back a highlight staff took down by hand for someone the rules did not move.
 `role_rematch` (every marathon ahead), a schedule read's `apply()` (`read=True`) and the staff moves' `rematched`
 (pairing, unpairing, a pairing's Twitch login, marking or unmarking a BaF name; `locked=True`) all call it. The first
@@ -135,13 +157,13 @@ read of a new schedule logs its holds once, as `role_opted_out`.
 |---|---|
 | the Member key set or cleared (site or `/settings`) | `store.on_change(membership.KEY)` → `roles_changed` → `role_rematch` |
 | `marathon_member_rule_mode` changed | `store.on_change` → `roles_changed` → `role_rematch` |
-| a schedule read (tick or *Read now*) | `apply` → `rule_rematch(read=True)` — `on`/`off`: a hold or release found here is followed and logged like any other; `shadow`: re-match only, as on main |
-| pair, unpair, a pairing's Twitch login, mark or unmark a BaF name | `cogs/content/marathon.rematched` → `rule_rematch(locked=True)` — in `shadow` a re-match only, as on main |
-| a person's roles change | `on_member_update` → `member_roles_changed` → `member_rule_flipped`. `on`: `role_rematch` when their Member standing flipped. `shadow`: `role_rematch` when their TIMED standing flipped (main's test); a Member-role move that leaves it alone only notes the would-be row. Nothing for someone with an override |
-| a Member leaves the server | `on_member_remove` → `member_left`: `on` → `role_rematch`; `shadow` → the would-be row only (not for someone with an override; a non-Member leaving changes nothing) |
-| the bot is ready (boot, deploy, reconnect) | `on_ready` → `members_loaded`: `on` → `role_rematch` for every guild whose key is set and whose member list is loaded — this is what applies the rule on deploy, with the public posts following; `shadow` → the would-be row only. A guild whose list is NOT loaded yet (discord.py can send ready after a chunk timeout) is remembered (`cog.member_rule_waiting`) and the first tick that finds it loaded runs the same `members_loaded` |
+| a schedule read (tick or *Read now*) | `apply` → `rule_rematch(read=True)`: a hold or release found here is followed and logged like any other |
+| pair, unpair, a pairing's Twitch login, mark or unmark a BaF name | `cogs/content/marathon.rematched` → `rule_rematch(locked=True)` |
+| a person's roles change | `on_member_update` → `member_roles_changed` → `member_rule_flipped`: `role_rematch` when their Member standing flipped (mode `on`). Nothing for someone with an override |
+| a Member leaves the server | `on_member_remove` → `member_left` → `role_rematch` (mode `on`; not for someone with an override; a non-Member leaving changes nothing) |
+| the bot is ready (boot, deploy, reconnect) | `on_ready` → `members_loaded`: `role_rematch` for every guild whose key is set, mode `on` and member list loaded — this is what applies the rule on deploy, with the public posts following. A guild whose list is NOT loaded yet (discord.py can send ready after a chunk timeout) is remembered (`cog.member_rule_waiting`) and the first tick that finds it loaded runs the same `members_loaded` |
 | a schedule read while the member list is not loaded | `_merged_people` carries each stored `not_ours_id` (`carried`), so the read's rematch keeps every stored answer (both modes) |
-| a role joins or leaves the timed list | `shadow` only: `role_menus.marathon_member_rule` → `timed_list_changed` → `role_rematch` (as on main) |
+| a role joins or leaves the timed list | nothing — no mode reads the timed list (since `timed-rule-removal`) |
 | the rules' follow-up raises (a Discord edit failed) | `rule_rematch` logs a warning and carries on, so a schedule read still writes its runs, rows and `marathon.fetched` |
 
 ## The preview — `GET /api/marathons/member-rule`
@@ -149,8 +171,8 @@ read of a new schedule logs its holds once, as `role_opted_out`.
 Read even while the key is blank: `member_role_ids` (stored order), `on`, `mode`, `loaded`, and `people` — everyone a run of an
 active marathon matched or holds out, everyone a pairing names, and everyone staff count as BaF anyway — each with
 `user_id`, `username` (null when not in the server), `member_name`, `in_server` (null while the list is not loaded),
-`has_member_role`, `matched`, `paired`, `override`, `left_out` — whether the rule leaves them out with the mode `on`,
-so in shadow it is "would be left out" — and `held_now` (a run of an active marathon holds them out today, by any rule). There is no site page for it; the conductor reads it
+`has_member_role`, `matched`, `paired`, `override`, `left_out` — whether the rule leaves them out with the mode `on`
+(with `off`, "would be left out") — and `held_now` (a run of an active marathon holds them out today, by any rule). There is no site page for it; the conductor reads it
 with the operator token.
 
 ## Known edges (not fixed)
@@ -163,22 +185,18 @@ with the operator token.
 - A paired or linked BOT that wears no Member role is held out (`Roster` counts a bot wearing a Member role as a
   Member; `non_members` never lists bots).
 - With the mode `on`, every Member-role gain or loss, and every Member leaving, runs a full `role_rematch` of every
-  active marathon (in shadow, a timed-standing flip does, as on main).
-- A rollback to v290 finds `marathon_member_role_ids` where it left it (the migration copies), so its timed rule
-  keeps acting on the same holds. A change staff made to the Member roles on this release is NOT in that row; v290 does
-  not see it. Read from the code, NOT drilled.
-- A guild whose `role_audit_member_role_ids` is set but whose `marathon_member_role_ids` was blank had no member rule
-  on `main`; in shadow it gets the timed rule. Live, both keys held the same role (measured 2026-12-16), so this does
-  not apply there.
-- A guild whose `role_audit_member_role_ids` lists a Member role the old `marathon_member_role_ids` did not: in
-  shadow a timed holder wearing only that role is BaF, where main held them. Live, both keys held the same role.
-- In shadow with the member list not loaded, a stored hold is carried (main would let back anyone not cached). That is
-  the one place shadow is deliberately MORE careful than main.
+  active marathon.
+- After schema 116 a rollback to v290 finds no `marathon_member_role_ids` row, so its timed rule holds nobody: v290 is
+  no longer a rollback target. v291 is (it reads the one key; a STORED `on`/`off` means the same there, but a guild
+  with no stored mode, or a restored `shadow` row, is back in v291's `shadow`). Read from the code, NOT drilled.
+- The settings audit reads rows raw, so a past change of the mode to `shadow` still shows as `shadow` there (history);
+  the value itself reads as `on`.
 
-## The timed-role rule (2026-11-24) — what shadow acts on until `on`
+## History — the timed-role rule (2026-11-24), deleted by `timed-rule-removal`
 
 A timed-role holder wearing none of the Member roles is not BaF; someone with no timed role is not affected; a
 timed-list change rematches while the key is set (`left_by_member_rule`, `member_rule_holders`, `member_rule_timed`,
 `timed_list_changed`). Reversed by the owner's *"someone has to have a member role to count as BaF"* (2026-12-16) for
 the mode `on`: the timed role was a proxy for "not really one of us", and it let every non-Member with no timed role
-through. It stays the acting rule in `shadow` until the owner turns the mode `on` and signs off.
+through. It was the acting rule in v291's `shadow` until the owner turned the mode `on` and signed off (2026-12-16); its code is
+deleted by `timed-rule-removal`.

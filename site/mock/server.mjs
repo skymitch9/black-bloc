@@ -1369,7 +1369,7 @@ const SETTING_SPECS = [
   ["marathon_announce_opted_in_said", "text", "**{name}** is back in **{marathon}**'s public posts from the next reminder mark.", "**{name}** is back in **{marathon}**'s public posts from the next reminder mark.", "what staff are told once a person is opted back in to a marathon's public posts. It takes {name} {marathon}"],
   ["marathon_optout_role_ids", "roles", ["900000000000000011"], [], "roles whose holders are NOT BaF in marathons: a member wearing one is never matched as ours — no BaF mark, no staff-thread runner post, never the reason a Hotfix show is tracked, no public post — unless staff count them as BaF anyway on the site. Changed on the website only. none by default"],
   ["marathon_optout_except_role_ids", "roles", [], [], "roles that outrank marathon_optout_role_ids: a member wearing one of these is not left out of BaF by an opt-out role (the member rule still applies). Blank turns the rule off. Changed on the website only. none by default"],
-  ["marathon_member_rule_mode", "enum", "shadow", "shadow", "which rule marathons act on (role_audit_member_role_ids): on leaves everyone without a Member role, or no longer in the server, out of BaF; test — the default — keeps the earlier rule acting (a timed-role holder with no Member role is left out) and lists who on would leave out (marathon.would_hold_out in the log); off leaves out nobody by either rule. Pings and the role audit are not affected", ["off", "shadow", "on"]],
+  ["marathon_member_rule_mode", "enum", "on", "on", "whether marathons act on the Member rule (role_audit_member_role_ids): on — the default — leaves everyone without a Member role, or no longer in the server, out of BaF; off leaves out nobody by it. Pings and the role audit are not affected", ["off", "on"]],
   ["marathon_not_baf_member_word", "text", "not BaF (no {role} role)", "not BaF (no {role} role)", "what the site's People card and the Members page's Opted out list say about someone a marathon would match who wears none of role_audit_member_role_ids, or who has left the server. It takes {role}, the first of those roles"],
   ["marathon_not_baf_role_word", "text", "not BaF ({role})", "not BaF ({role})", "what the site's People card and the Members page's Opted out list say about someone a marathon would match but who wears one of marathon_optout_role_ids. It takes {role}"],
   ["marathon_baf_override_word", "text", "BaF (staff override)", "BaF (staff override)", "what the site says about someone staff count as BaF on every marathon although they wear one of marathon_optout_role_ids"],
@@ -4262,7 +4262,6 @@ route('GET', '/api/members/optouts', (context) => {
   const notOurs = marathonNotOurs();
   const stored = marathonHeldIds();
   const shown = new Set([...ROSTER.filter((row) => marathonHeldRole(row.id)).map((row) => row.id), ...known.matched, ...known.paired]);
-  if (marathonMode() !== 'on') for (const id of notOurs) shown.add(id);
   for (const userId of [...shown].filter((id) => ROSTER.some((row) => row.id === id && !row.bot) && notOurs.has(id, stored.has(id))).sort()) {
     const rule = marathonBafRule({ held: userId });
     add(userId, 'marathon_role', rule.said, { rule });
@@ -10120,23 +10119,9 @@ function marathonWouldHold(userId) {
 }
 
 // marathon_member_rule_mode (marathon_announce.not_ours): `on` leaves out everyone the Member
-// rule would; `shadow` acts on the timed rule — a timed-role holder wearing no Member role.
-function marathonMode() {
-  return marathonMemberRoles().length ? state.settings.get('marathon_member_rule_mode') : 'off';
-}
-
-function marathonLeftByTimedRule(userId) {
-  const members = marathonMemberRoles();
-  const timed = timedIds();
-  const row = ROSTER.find((one) => one.id === String(userId));
-  if (!row || row.bot || !members.length || !timed.length) return false;
-  return row.role_ids.some((id) => timed.includes(id)) && !row.role_ids.some((id) => members.includes(id));
-}
-
+// rule would; `off`, nobody.
 function marathonLeftByMemberRule(userId) {
-  const mode = marathonMode();
-  if (mode === 'on') return marathonWouldHold(userId);
-  return mode === 'shadow' && marathonLeftByTimedRule(userId);
+  return state.settings.get('marathon_member_rule_mode') === 'on' && marathonWouldHold(userId);
 }
 
 // Iterating lists the people in the server; `has` also answers for someone who has left.

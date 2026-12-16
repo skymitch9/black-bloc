@@ -3186,6 +3186,25 @@ def test_the_member_roles_live_in_one_key_and_the_marathon_one_is_retired():
     assert default == "not BaF (no {role} role)" and takes == ("role",)
 
 
+async def test_a_stored_shadow_member_rule_mode_reads_as_on_and_cannot_be_set_again(store):
+    key = settings_store.MARATHON_MEMBER_RULE_MODE_KEY
+    assert store.get(7, key) == "on"
+    await store.db.conn.execute(
+        "INSERT INTO settings(guild_id, key, value, updated_by, updated_at) "
+        "VALUES (7, ?, '\"shadow\"', 1, 'x'), (8, ?, '\"off\"', 1, 'x')",
+        (key, key),
+    )
+    await store.db.conn.commit()
+
+    await store.load()
+
+    assert store.get(7, key) == "on" and store.get(8, key) == "off"
+    assert store.stored_values(key) == {7: "on", 8: "off"}
+    for refused in ("shadow", "test"):
+        with pytest.raises(SettingError):
+            coerce_value(key, refused)
+
+
 def test_the_except_key_is_a_blank_roles_list_on_the_website_only():
     key = settings_store.MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY
     assert key == "marathon_optout_except_role_ids"

@@ -111,6 +111,26 @@ async def test_the_audit_never_lists_the_retired_marathon_member_key(client, sig
     assert [row["key"] for row in audit] == ["golive_mode"]
 
 
+async def test_a_stored_shadow_member_rule_mode_shows_as_on_with_two_choices(
+    client, sign_in, web, wf
+):
+    await web.db.conn.execute(
+        "INSERT INTO settings(guild_id, key, value, updated_by, updated_at) "
+        "VALUES (?, 'marathon_member_rule_mode', '\"shadow\"', 7, '2026-12-01T00:00:00+00:00')",
+        (wf.GUILD_ID,),
+    )
+    await web.db.conn.commit()
+    await web.store.load()
+    sign_in(client)
+
+    rows = {row["key"]: row for row in client.get("/api/settings").json()["marathon"]}
+    row = rows["marathon_member_rule_mode"]
+
+    assert row["value"] == "on" and row["default"] == "on"
+    assert row["choices"] == ["off", "on"]
+    assert client.get("/api/marathons/member-rule").json()["mode"] == "on"
+
+
 def test_a_refused_value_comes_back_as_the_validators_own_sentence(client, sign_in, web, wf):
     sign_in(client)
 
