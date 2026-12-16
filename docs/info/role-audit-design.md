@@ -134,8 +134,12 @@ Nobody at all ⇒ nothing.
 ⚠️ Role ids cannot be hard-coded defaults for every guild. If the registry has a per-guild seeding pattern the
 build uses it to seed Member / Staff by the conductor's migration note; otherwise the keys ship blank and the
 conductor reports that the owner sets two keys on the site (Member `1073741054563602532`, Staff
-`1335035657730523219` on the live server). The build must NOT reuse `marathon_member_role_ids` /
-`marathon_optout_role_ids` as the audit's keys — different decisions that happen to hold the same roles today.
+`1335035657730523219` on the live server). ~~The build must NOT reuse `marathon_member_role_ids` /
+`marathon_optout_role_ids` as the audit's keys — different decisions that happen to hold the same roles today.~~
+⚠️ **Reversed for the Member half 2026-12-16** (branch `member-role-universal`, owner: *"make it a universal function
+so we only need to update it in one place"*): the Member role is ONE decision now — marathons read
+`role_audit_member_role_ids` through `black_bloc/membership.py` and `marathon_member_role_ids` is retired (schema 115
+folds it in). The skip roles and `marathon_optout_role_ids` stay two keys.
 
 ## Known interactions the build must check and report
 
@@ -267,7 +271,8 @@ Off `main` `9bcff356` (part 1 merged). Items A–E above. Code notes: `code-note
 before `_load_cogs` (so before the audit cog's first daily tick); a failure logs and never stops the boot.
 Schema **112** adds `role_audit_seeds(guild_id, seeded_at, copied)`. Every guild with any settings row not yet in
 that table is looked at once: `role_audit_skip_role_ids` ← `marathon_optout_role_ids`, then
-`role_audit_member_role_ids` ← `marathon_member_role_ids`, each only when the audit key was never stored and the
+`role_audit_member_role_ids` ← `marathon_member_role_ids` (⚠️ this pair was removed 2026-12-16 with the retired key),
+each only when the audit key was never stored and the
 marathon value is non-blank; the guild is marked whatever was copied, and one `settings.migrated` row
 (`build: role-audit-seed`) names what was copied. Live, the next boot should copy Member and Staff (NOT verified:
 the live settings were not read).

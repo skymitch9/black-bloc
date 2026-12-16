@@ -47,7 +47,8 @@ server left out (opt-out holders + non-Members, less overrides; what the Members
 `marathon.match_people` asks `holds` (through `left_out_by`), passing whether the stored person already carried
 `not_ours_id`, which is how an unloaded list keeps each stored answer. Every consumer of `cogs/content/marathon.not_ours_of`
 inherits it: the rematch, Hotfix (`marathon_feeds.people_on_blocks`), `baf_runs._matcher`, the Members page's Opted
-out list (`api/tools/optouts.marathon_chips`, which iterates and so lists only people in the server).
+out list (`api/tools/optouts.marathon_chips`, which lists only people in the server, and of those only opt-out holders
+and people a marathon matched or pairs — not every guest who has never been on a schedule).
 
 The opt-out role and its excuse (`marathon_optout_except_role_ids`) are applied first, inside the same computation
 (checklist 54). The words: an opt-out holder reads `marathon_not_baf_role_word`; anyone else held (not a Member, or
@@ -59,7 +60,9 @@ gone) reads `marathon_not_baf_member_word`, `{role}` = the first Member role in 
 |---|---|
 | the Member key set or cleared (site or `/settings`) | `store.on_change(membership.KEY)` → `roles_changed` → `role_rematch` |
 | a person puts on or takes off a Member role | `on_member_update` → `member_roles_changed` → `member_rule_flipped` → `role_rematch`; nothing when their Member standing did not flip, nothing for someone with an override |
-| a person leaves the server | nothing at once; the next schedule read (`fetch_one` → `rematch`) or any rematch holds them out |
+| a Member leaves the server | `on_member_remove` → `member_left` → `role_rematch` (not for someone with an override; a non-Member leaving changes nothing) |
+| the bot is ready (boot, deploy, reconnect) | `on_ready` → `members_loaded` → `role_rematch` for every guild whose key is set and whose member list is loaded — this is what applies the rule on deploy, with the public posts following |
+| a schedule read while the member list is not loaded | `_merged_people` carries each stored `not_ours_id` (`carried`), so the read's rematch keeps every stored answer |
 | a role joins or leaves the timed list | nothing any more (the timed list is not read by marathons) |
 
 ## The preview — `GET /api/marathons/member-rule`
@@ -79,6 +82,9 @@ with the operator token.
 - People held out by this rule reuse the `marathon.role_opted_out` / `role_opted_in` log kinds and `not_ours = "role"`.
 - A deleted Member role left in the key makes nobody a Member until staff fix the key (no `on_guild_role_delete`
   prunes `roles` keys anywhere).
+- A paired or linked BOT that wears no Member role is held out (`Roster` counts a bot wearing a Member role as a
+  Member; `non_members` never lists bots).
+- Every Member-role gain or loss, and every Member leaving, runs a full `role_rematch` of every active marathon.
 - A rollback to a release before schema 115 reads no `marathon_member_role_ids` (the row is deleted), so the old timed
   rule is OFF there — the less exclusive state.
 
