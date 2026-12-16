@@ -2193,11 +2193,6 @@ async def every_run(bot):
     return found
 
 
-async def footprint(bot):
-    marathons = [dict(one) for one in await cogmod.list_marathons(bot.db, GUILD)]
-    return the_world(bot), await every_run(bot), marathons
-
-
 async def standing(bot):
     found = {}
     for row in await every_run(bot):

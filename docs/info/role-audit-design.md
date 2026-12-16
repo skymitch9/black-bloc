@@ -139,8 +139,8 @@ conductor reports that the owner sets two keys on the site (Member `107374105456
 ⚠️ **Reversed for the Member half 2026-12-16** (branch `member-role-universal`, owner: *"make it a universal function
 so we only need to update it in one place"*): the Member role is ONE decision now — marathons read
 `role_audit_member_role_ids` through `black_bloc/membership.py` and `marathon_member_role_ids` is retired (schema 115
-copies it in and leaves the row for a rollback). In `marathon_member_rule_mode` = shadow
-(the default) marathons still act on the timed rule, reading the Member roles from this key. The skip roles and `marathon_optout_role_ids` stay two keys.
+copies it in; schema 116 deletes the row, branch `timed-rule-removal`). `marathon_member_rule_mode` is `on` (the
+default) or `off`; the timed rule is gone ([`member-rule-design.md`](member-rule-design.md)). The skip roles and `marathon_optout_role_ids` stay two keys.
 
 ## Known interactions the build must check and report
 
