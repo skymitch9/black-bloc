@@ -1994,20 +1994,22 @@ async def test_archiving_or_removing_the_marathon_leaves_its_menu_on_the_last_da
     assert "left the marathon list" in notice.content
 
 
-async def test_not_ours_of_reads_the_timed_list_only_while_the_member_key_is_set(bot, cog):
+async def test_not_ours_of_reads_the_one_member_key_and_never_the_timed_list(bot, cog):
     from types import SimpleNamespace
 
     from black_bloc import timed_roles
 
     sky = SimpleNamespace(id=SKY, bot=False, roles=[SimpleNamespace(id=6200, name="Runner")])
     bot.guild.members = [sky]
+    bot.guild.chunked = True
     await timed_roles.add(bot.db, GUILD, 6200, "Runner")
 
-    assert await cogmod.member_rule_timed(bot, bot.guild) == []
     assert await cogmod.not_ours_of(bot, bot.guild) == frozenset()
-    await bot.store.set(GUILD, "marathon_member_role_ids", [6300])
-    assert await cogmod.member_rule_timed(bot, bot.guild) == [6200]
+    await bot.store.set(GUILD, "role_audit_member_role_ids", [6300])
     assert await cogmod.not_ours_of(bot, bot.guild) == frozenset({SKY})
+    await timed_roles.remove(bot.db, GUILD, 6200)
+    assert await cogmod.not_ours_of(bot, bot.guild) == frozenset({SKY})
+    assert not hasattr(cogmod, "member_rule_timed")
 
 
 async def test_a_baf_name_is_stored_once_by_its_folded_name_and_keeps_its_id_for_life(db):

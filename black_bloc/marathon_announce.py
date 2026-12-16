@@ -8,8 +8,8 @@ from typing import Any, NamedTuple
 
 from . import marathon as mt
 from . import marathon_hosts as mh
+from . import membership
 from .settings_store import (
-    MARATHON_MEMBER_ROLE_IDS_KEY,
     MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY,
     MARATHON_OPTOUT_ROLE_IDS_KEY,
 )
@@ -266,38 +266,8 @@ def role_holders(guild: Any, role_ids: Any) -> set[int]:
     }
 
 
-def _id_list(raw: Any) -> list[int]:
-    try:
-        found = json.loads(raw or "[]") if not isinstance(raw, list) else raw
-    except (TypeError, ValueError):
-        return []
-    kept: list[int] = []
-    for one in found if isinstance(found, list) else ():
-        try:
-            wanted = int(one)
-        except (TypeError, ValueError):
-            continue
-        if wanted not in kept:
-            kept.append(wanted)
-    return kept
-
-
-def member_roles(guild: Any, store: Any) -> list[int]:
-    return _id_list(store.get(guild.id, MARATHON_MEMBER_ROLE_IDS_KEY))
-
-
 def worn(member: Any) -> set[int]:
     return {int(getattr(role, "id", 0) or 0) for role in getattr(member, "roles", ()) or ()}
-
-
-def left_by_member_rule(member: Any, member_role_ids: Any, timed_role_ids: Any) -> bool:
-    """A timed-role holder wearing none of the member roles; never anyone while either is blank."""
-    members = {int(one) for one in member_role_ids or ()}
-    timed = {int(one) for one in timed_role_ids or ()}
-    if not members or not timed or getattr(member, "bot", False):
-        return False
-    held = worn(member)
-    return bool(held & timed) and not held & members
 
 
 def members_of(guild: Any) -> list[Any]:
@@ -305,25 +275,54 @@ def members_of(guild: Any) -> list[Any]:
     return list(found.values() if isinstance(found, dict) else found)
 
 
-def member_rule_holders(guild: Any, member_role_ids: Any, timed_role_ids: Any) -> set[int]:
-    if not member_role_ids or not timed_role_ids:
+def non_members(guild: Any, roster: membership.Roster) -> set[int]:
+    """Everyone in the server wearing no Member role; nobody while the rule is off or unloaded."""
+    if roster.members is None:
         return set()
     return {
         int(member.id)
         for member in members_of(guild)
-        if left_by_member_rule(member, member_role_ids, timed_role_ids)
+        if not getattr(member, "bot", False) and int(member.id) not in roster.members
     }
 
 
-def not_ours(guild: Any, store: Any, overrides: Any, timed: Any = ()) -> frozenset[int]:
+class NotOurs(frozenset):
+    """Who a marathon leaves unmatched; iterating lists the people in the server, `holds` also
+    answers for someone who has left."""
+
+    kept: frozenset[int]
+    roster: membership.Roster | None
+
+    def __new__(cls, held: Any = (), kept: Any = (), roster: Any = None) -> NotOurs:
+        spared = frozenset(int(one) for one in kept or ())
+        made = super().__new__(cls, (int(one) for one in held or () if int(one) not in spared))
+        made.kept = spared
+        made.roster = roster
+        return made
+
+    def holds(self, user_id: Any, was_held: bool = False) -> bool:
+        """Left unmatched; while the member list is not loaded the stored answer stands."""
+        found = int(user_id)
+        if found in self.kept:
+            return False
+        if frozenset.__contains__(self, found):
+            return True
+        standing = self.roster.standing(found) if self.roster is not None else True
+        return was_held if standing is None else not standing
+
+    def __contains__(self, user_id: Any) -> bool:
+        try:
+            return self.holds(user_id)
+        except (TypeError, ValueError):
+            return False
+
+
+def not_ours(guild: Any, store: Any, overrides: Any) -> NotOurs:
     """Who is not BaF in marathons: everyone wearing a role of marathon_optout_role_ids and none of
-    marathon_optout_except_role_ids, and every timed-role holder (`timed`) wearing none of
-    marathon_member_role_ids, less the people staff count as BaF anyway."""
-    kept = {int(one) for one in overrides or ()}
-    out = optout_holders(guild, store)
-    if timed:
-        out |= member_rule_holders(guild, member_roles(guild, store), timed)
-    return frozenset(out - kept)
+    marathon_optout_except_role_ids, and everyone who is not a Member (`membership`), less the
+    people staff count as BaF anyway."""
+    roster = membership.roster(guild, store)
+    return NotOurs(optout_holders(guild, store) | non_members(guild, roster), overrides, roster)
 
 
 def held_role(member: Any, role_ids: Any) -> Any:
@@ -836,9 +835,8 @@ __all__ = [
     "optout_role_of",
     "all_silent",
     "not_ours",
-    "left_by_member_rule",
-    "member_roles",
-    "member_rule_holders",
+    "NotOurs",
+    "non_members",
     "members_of",
     "role_holders",
     "worn",

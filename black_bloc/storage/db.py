@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
@@ -9,7 +10,7 @@ import aiosqlite
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 114
+SCHEMA_VERSION = 115
 
 APPLICATION_FORMS_COLUMNS = """    id                INTEGER PRIMARY KEY AUTOINCREMENT,
     guild_id          INTEGER NOT NULL,
@@ -2132,6 +2133,10 @@ BACKFILL_POST_BLOCKS = (
 BLOCKS_SINCE = 78
 
 TIMED_ROLES_SINCE = 109
+
+MEMBER_ROLES_ONE_KEY_SINCE = 115
+MEMBER_ROLES_KEY = "role_audit_member_role_ids"
+MEMBER_ROLES_RETIRED = "marathon_member_role_ids"
 EVENT_GRANT_INDEXES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS role_grants_one_open_per_event "
     "ON role_grants(guild_id, user_id, role_id, menu_id) "
@@ -2182,6 +2187,22 @@ WHERE ended_at IS NULL AND id NOT IN (
 """
 
 
+def role_id_list(raw: Any) -> list[int]:
+    try:
+        found = json.loads(raw or "[]")
+    except (TypeError, ValueError):
+        return []
+    kept: list[int] = []
+    for one in found if isinstance(found, list) else ():
+        try:
+            wanted = int(one)
+        except (TypeError, ValueError):
+            continue
+        if wanted not in kept:
+            kept.append(wanted)
+    return kept
+
+
 def archive_column(row: Any) -> tuple[str, str]:
     name = str(row["name"])
     parts = [name, str(row["type"] or "")]
@@ -2230,6 +2251,7 @@ class Database:
         await self._backfill_post_versions()
         await self._backfill_post_blocks(before)
         await self._store_the_tones(before)
+        await self._fold_the_member_roles(before)
         await self._conn.execute(
             "INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('schema_version', ?)",
             (str(SCHEMA_VERSION),),
@@ -2366,6 +2388,43 @@ class Database:
                 cur.rowcount,
                 PLACEHOLDER_PIN_DAY,
             )
+
+    async def _fold_the_member_roles(self, before: int) -> None:
+        """Schema 115: one Member role key; the retired one is folded in and deleted."""
+        if before >= MEMBER_ROLES_ONE_KEY_SINCE:
+            return
+        cur = await self.conn.execute(
+            "SELECT guild_id, value, updated_by FROM settings WHERE key = ?",
+            (MEMBER_ROLES_RETIRED,),
+        )
+        for row in await cur.fetchall():
+            retired = role_id_list(row["value"])
+            found = await self.conn.execute(
+                "SELECT value FROM settings WHERE guild_id = ? AND key = ?",
+                (row["guild_id"], MEMBER_ROLES_KEY),
+            )
+            kept = await found.fetchone()
+            current = role_id_list(kept["value"]) if kept is not None else []
+            folded = current + [one for one in retired if one not in current]
+            if folded != current:
+                await self.conn.execute(
+                    "INSERT OR REPLACE INTO settings(guild_id, key, value, updated_by, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (
+                        row["guild_id"],
+                        MEMBER_ROLES_KEY,
+                        json.dumps(folded),
+                        row["updated_by"],
+                        datetime.now(UTC).isoformat(),
+                    ),
+                )
+                log.warning(
+                    "database: guild %s's Member roles are now %s (folded from %s)",
+                    row["guild_id"],
+                    folded,
+                    MEMBER_ROLES_RETIRED,
+                )
+        await self.conn.execute("DELETE FROM settings WHERE key = ?", (MEMBER_ROLES_RETIRED,))
 
     async def _index_event_grants(self) -> None:
         for sql in EVENT_GRANT_INDEXES:

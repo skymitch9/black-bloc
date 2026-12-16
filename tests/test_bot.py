@@ -585,11 +585,11 @@ async def test_the_role_audit_seed_runs_after_the_migrations_and_before_cogs(tmp
     )
     await bot.db.connect()
     await bot.store.load()
-    await bot.store.set(7, "marathon_member_role_ids", [11])
+    await bot.store.set(7, "marathon_optout_role_ids", [11])
 
     await bot._seed_role_audit()
 
-    assert bot.store.get(7, "role_audit_member_role_ids") == [11]
+    assert bot.store.get(7, "role_audit_skip_role_ids") == [11]
     order = bot_module.BlackBlocBot.setup_hook.__code__.co_names
     assert order.index("_migrate_runs_genre_format") < order.index("_seed_role_audit")
     assert order.index("_seed_role_audit") < order.index("_load_cogs")

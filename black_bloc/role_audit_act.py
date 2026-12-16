@@ -11,6 +11,7 @@ from typing import Any, NamedTuple
 
 import discord
 
+from . import membership
 from . import role_audit as ra
 from . import role_audit_store as store
 from . import rolegrants as grants
@@ -22,7 +23,6 @@ from .settings_store import (
     ROLE_AUDIT_CHANNEL_KEY,
     ROLE_AUDIT_DEFAULTS,
     ROLE_AUDIT_DM_KEY,
-    ROLE_AUDIT_MEMBER_ROLES_KEY,
     ROLE_AUDIT_MODE_KEY,
     ROLE_AUDIT_SKIP_ROLES_KEY,
     ROLE_AUDIT_STALE_KEY,
@@ -153,7 +153,7 @@ async def rule_for(bot: Any, guild: Any) -> ra.Rule:
     """Everything the rule reads, gathered once, so a run and a click decide the same way."""
     return ra.Rule(
         guild_id=int(guild.id),
-        member_ids=ra.ids(bot.store.get(guild.id, ROLE_AUDIT_MEMBER_ROLES_KEY)),
+        member_ids=membership.role_ids(bot.store, guild.id),
         skip_ids=ra.ids(bot.store.get(guild.id, ROLE_AUDIT_SKIP_ROLES_KEY)),
         kept=await store.kept_ids(bot.db, guild.id),
         re_applied=re_applied(bot, guild.id),
@@ -167,7 +167,7 @@ async def refused(bot: Any, guild: Any) -> str | None:
     """Off, no member role, or a member list Discord has not finished sending."""
     if mode_of(bot, guild.id) == OFF:
         return OFF
-    member_ids = bot.store.get(guild.id, ROLE_AUDIT_MEMBER_ROLES_KEY)
+    member_ids = membership.role_ids(bot.store, guild.id)
     code = ra.refusal(guild, member_ids)
     if code == ra.NOT_CHUNKED and callable(getattr(guild, "chunk", None)):
         try:

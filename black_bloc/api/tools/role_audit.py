@@ -5,11 +5,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 
+from ... import membership
 from ... import role_audit as ra
 from ... import role_audit_act as act
 from ... import role_audit_store as store
 from ...logkinds import VIA_WEBSITE
-from ...settings_store import ROLE_AUDIT_MEMBER_ROLES_KEY
 from ..auth import Refused, staff_dependency
 from ..names import avatar_url, site_words
 from ..writes import (
@@ -109,7 +109,7 @@ def refusal_now(bot: Any, guild: Any) -> dict[str, Any] | None:
     if act.mode_of(bot, guild.id) != act.ON:
         code = act.OFF
     else:
-        code = ra.refusal(guild, bot.store.get(guild.id, ROLE_AUDIT_MEMBER_ROLES_KEY))
+        code = ra.refusal(guild, membership.role_ids(bot.store, guild.id))
     if code is None:
         return None
     return {"code": code, "message": plain(guild, act.refusal_said(bot, guild.id, code))}

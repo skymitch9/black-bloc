@@ -1196,7 +1196,7 @@ const SETTING_SPECS = [
   ["runs_same_run_minutes", "int", 90, 90, "how many minutes apart two tracked runs of one marathon may start and still be one run on the BaF runs page and in /runs, when they have the same game and the same runners; runs whose times overlap are one run too. The newest wins, so a run the schedule renamed mid-show counts once. 90 by default; 0 shows every tracked row", null, 1440, 0],
   ["runs_page_size", "int", 100, 100, "how many rows one page of the BaF runs page shows, on the Runs sheet and the Games view; Previous and Next walk the rest. 100 by default, 25 to 500", null, 500, 25],
   ["role_audit_mode", "enum", "on", "on", "off or on. on — the default — lets staff open /roleaudit, runs the audit once a day at role_audit_hour and posts the new people it finds; nothing is ever removed until staff tick people and confirm. off lists nobody and posts nothing", ["off", "on"]],
-  ["role_audit_member_role_ids", "roles", ["900000000000000005"], [], "the member role: a person wearing one of these is never on the role audit. Blank lists nobody at all"],
+  ["role_audit_member_role_ids", "roles", ["900000000000000005"], [], "the Member role, read everywhere Black Bloc asks who is a Member: a person wearing one of these is never on the role audit, may pick ping roles while pings_member_only is on, and is the only person a marathon counts as BaF (unless staff count them as BaF anyway). Blank: the role audit lists nobody, pings_member_only refuses nobody and marathons do not ask"],
   ["role_audit_skip_role_ids", "roles", ["900000000000000011"], [], "roles whose wearers the role audit never looks at, such as Staff. none by default"],
   ["role_audit_channel_id", "channel", null, null, "where the role audit's daily post and the notice of each removal go; blank means staff_channel_id"],
   ["role_audit_hour", "int", 10, 10, "the hour of the day, 0 to 23 in default_timezone, in which the role audit runs by itself; once a day, and only while the bot is up during that hour. 10 by default", null, 23, 0],
@@ -1369,8 +1369,7 @@ const SETTING_SPECS = [
   ["marathon_announce_opted_in_said", "text", "**{name}** is back in **{marathon}**'s public posts from the next reminder mark.", "**{name}** is back in **{marathon}**'s public posts from the next reminder mark.", "what staff are told once a person is opted back in to a marathon's public posts. It takes {name} {marathon}"],
   ["marathon_optout_role_ids", "roles", ["900000000000000011"], [], "roles whose holders are NOT BaF in marathons: a member wearing one is never matched as ours — no BaF mark, no staff-thread runner post, never the reason a Hotfix show is tracked, no public post — unless staff count them as BaF anyway on the site. Changed on the website only. none by default"],
   ["marathon_optout_except_role_ids", "roles", [], [], "roles that outrank marathon_optout_role_ids: a member wearing one of these is not left out of BaF by an opt-out role (the member rule still applies). Blank turns the rule off. Changed on the website only. none by default"],
-  ["marathon_member_role_ids", "roles", [], [], "roles a member must wear to be BaF in marathons while they wear a timed role (the role menu's timed list): a timed-role holder wearing none of these is never matched as ours unless staff count them as BaF anyway. Someone with no timed role is not affected. Blank turns the rule off. none by default"],
-  ["marathon_not_baf_member_word", "text", "not BaF (no {role} role)", "not BaF (no {role} role)", "what the site's People card and the Members page's Opted out list say about someone a marathon would match who wears a timed role and none of marathon_member_role_ids. It takes {role}, the first of those roles"],
+  ["marathon_not_baf_member_word", "text", "not BaF (no {role} role)", "not BaF (no {role} role)", "what the site's People card and the Members page's Opted out list say about someone a marathon would match who wears none of role_audit_member_role_ids, or who has left the server. It takes {role}, the first of those roles"],
   ["marathon_not_baf_role_word", "text", "not BaF ({role})", "not BaF ({role})", "what the site's People card and the Members page's Opted out list say about someone a marathon would match but who wears one of marathon_optout_role_ids. It takes {role}"],
   ["marathon_baf_override_word", "text", "BaF (staff override)", "BaF (staff override)", "what the site says about someone staff count as BaF on every marathon although they wear one of marathon_optout_role_ids"],
   ["marathon_posts_opted_out_word", "text", "opted out of posts", "opted out of posts", "what the Members page's Opted out list says about a BaF person opted out of a marathon's public posts; they are still tracked"],
@@ -10094,29 +10093,36 @@ function marathonHeldRole(userId) {
   return held.sort((a, b) => b.position - a.position)[0] || null;
 }
 
-// The member rule (marathon_announce.left_by_member_rule): with marathon_member_role_ids set, a
-// timed-role holder wearing none of those roles is not BaF either.
+// The Member rule (black_bloc/membership.py): with role_audit_member_role_ids set, someone who
+// wears none of those roles, or is not in the server, is not BaF. The mock's member list is
+// always loaded.
 function marathonMemberRoles() {
-  return (state.settings.get('marathon_member_role_ids') || []).map(String);
+  return (state.settings.get('role_audit_member_role_ids') || []).map(String);
 }
 
-function marathonLeftByMemberRule(row) {
+function marathonIsMember(userId) {
   const members = marathonMemberRoles();
-  const timed = timedIds();
-  if (!row || row.bot || !members.length || !timed.length) return false;
-  return row.role_ids.some((id) => timed.includes(id)) && !row.role_ids.some((id) => members.includes(id));
+  const row = ROSTER.find((one) => one.id === String(userId));
+  return Boolean(row && !row.bot && row.role_ids.some((id) => members.includes(id)));
 }
 
+function marathonLeftByMemberRule(userId) {
+  return marathonMemberRoles().length > 0 && !marathonIsMember(userId);
+}
+
+// Iterating lists the people in the server; `has` also answers for someone who has left.
 function marathonNotOurs() {
   const kept = new Set(marathonBafOverrides().map((one) => String(one.user_id)));
-  return new Set(ROSTER.filter((row) => !row.bot && (marathonHeldRole(row.id) || marathonLeftByMemberRule(row)) && !kept.has(row.id)).map((row) => row.id));
+  const held = new Set(ROSTER.filter((row) => !row.bot && (marathonHeldRole(row.id) || marathonLeftByMemberRule(row.id)) && !kept.has(row.id)).map((row) => row.id));
+  const listed = held.has.bind(held);
+  held.has = (userId) => !kept.has(String(userId)) && (listed(String(userId)) || marathonLeftByMemberRule(userId));
+  return held;
 }
 
 function marathonHeldSaid(userId) {
   const role = marathonHeldRole(userId);
   const members = marathonMemberRoles();
-  const row = ROSTER.find((one) => one.id === String(userId));
-  if (!role && row && members.length) {
+  if (!role && members.length) {
     const named = ROLES.find((one) => one.id === members[0]);
     return marathonWords('marathon_not_baf_member_word').split('{role}').join(named ? named.name : '');
   }
@@ -10125,20 +10131,30 @@ function marathonHeldSaid(userId) {
 
 function marathonMemberRule() {
   const members = marathonMemberRoles();
-  const timed = timedIds();
   const kept = new Set(marathonBafOverrides().map((one) => String(one.user_id)));
-  const holders = ROSTER.filter((row) => !row.bot && row.role_ids.some((id) => timed.includes(id))).map((row) => ({
+  const matched = new Set();
+  for (const row of state.marathons.filter((one) => one.active)) {
+    for (const run of marathonRunsOf(row.id)) {
+      for (const one of run.people) {
+        for (const id of [one.user_id, one.not_ours_id]) if (id && Number(id) > 0) matched.add(String(id));
+      }
+    }
+  }
+  const paired = new Set(state.marathonPeople.map((one) => String(one.user_id)));
+  const ids = [...new Set([...matched, ...paired, ...kept])].sort();
+  const people = ids.map((id) => ROSTER.find((one) => one.id === id) || { id, bot: false, role_ids: null }).filter((row) => !row.bot).map((row) => ({
     user_id: row.id,
-    username: row.name || '',
+    username: row.role_ids ? row.name || null : null,
     member_name: memberName(row.id) || row.id,
-    timed_roles: timed.filter((id) => row.role_ids.includes(id)).map((id) => (ROLES.find((one) => one.id === id) || { name: id }).name),
-    has_member_role: row.role_ids.some((id) => members.includes(id)),
-    has_role_named_member: row.role_ids.some((id) => (ROLES.find((one) => one.id === id) || { name: '' }).name.trim().toLowerCase() === 'member'),
+    in_server: Boolean(row.role_ids),
+    has_member_role: marathonIsMember(row.id),
+    matched: matched.has(row.id),
+    paired: paired.has(row.id),
     override: kept.has(row.id),
-    left_out: marathonLeftByMemberRule(row) && !kept.has(row.id),
+    left_out: marathonLeftByMemberRule(row.id) && !kept.has(row.id),
   }));
-  holders.sort((a, b) => a.member_name.toLowerCase().localeCompare(b.member_name.toLowerCase()) || a.user_id.localeCompare(b.user_id));
-  return { member_role_ids: members, on: members.length > 0, timed_role_ids: timed, holders };
+  people.sort((a, b) => a.member_name.toLowerCase().localeCompare(b.member_name.toLowerCase()) || a.user_id.localeCompare(b.user_id));
+  return { member_role_ids: members, on: members.length > 0, loaded: true, people };
 }
 
 function marathonBafRule({ held = null, userId = null } = {}) {
@@ -10188,7 +10204,7 @@ function marathonRoleRematch(via) {
 }
 
 function settingChanged(key) {
-  if (key === 'marathon_optout_role_ids' || key === 'marathon_member_role_ids' || key === 'marathon_optout_except_role_ids') marathonRoleRematch('website');
+  if (key === 'marathon_optout_role_ids' || key === 'role_audit_member_role_ids' || key === 'marathon_optout_except_role_ids') marathonRoleRematch('website');
 }
 
 async function marathonOverrideMove(context, on) {

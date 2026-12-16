@@ -7922,7 +7922,6 @@ MARATHON_PEOPLE_BUTTON_UNLINK_KEY = "marathon_people_button_unlink"
 MARATHON_PEOPLE_BUTTON_LINK_NEAR_KEY = "marathon_people_button_link_near"
 MARATHON_OPTOUT_ROLE_IDS_KEY = "marathon_optout_role_ids"
 MARATHON_NOT_BAF_ROLE_WORD_KEY = "marathon_not_baf_role_word"
-MARATHON_MEMBER_ROLE_IDS_KEY = "marathon_member_role_ids"
 MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY = "marathon_optout_except_role_ids"
 MARATHON_NOT_BAF_MEMBER_WORD_KEY = "marathon_not_baf_member_word"
 MARATHON_BAF_OVERRIDE_WORD_KEY = "marathon_baf_override_word"
@@ -8222,14 +8221,6 @@ MARATHON_SETTINGS: dict[str, tuple[str, Any, str]] = {
         "ours — no BaF mark, no staff-thread runner post, never the reason a Hotfix show is "
         "tracked, no public post — unless staff count them as BaF anyway on the site. Changed "
         "on the website only. none by default",
-    ),
-    MARATHON_MEMBER_ROLE_IDS_KEY: (
-        "roles",
-        [],
-        "roles a member must wear to be BaF in marathons while they wear a timed role (the role "
-        "menu's timed list): a timed-role holder wearing none of these is never matched as ours "
-        "unless staff count them as BaF anyway. Someone with no timed role is not affected. "
-        "Blank turns the rule off. none by default",
     ),
     MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY: (
         "roles",
@@ -8848,8 +8839,8 @@ MARATHON_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
         "not BaF (no {role} role)",
         ("role",),
         "what the site's People card and the Members page's Opted out list say about someone "
-        "a marathon would match who wears a timed role and none of marathon_member_role_ids. "
-        "It takes {role}, the first of those roles",
+        "a marathon would match who wears none of role_audit_member_role_ids, or who has left "
+        "the server. It takes {role}, the first of those roles",
     ),
     MARATHON_BAF_OVERRIDE_WORD_KEY: (
         "BaF (staff override)",
@@ -12714,8 +12705,11 @@ ROLE_AUDIT_SETTINGS: dict[str, tuple[str, Any, str]] = {
     ROLE_AUDIT_MEMBER_ROLES_KEY: (
         "roles",
         [],
-        "the member role: a person wearing one of these is never on the role audit. Blank lists "
-        "nobody at all",
+        "the Member role, read everywhere Black Bloc asks who is a Member: a person wearing one "
+        "of these is never on the role audit, may pick ping roles while pings_member_only is on, "
+        "and is the only person a marathon counts as BaF (unless staff count them as BaF "
+        "anyway). Blank: the role audit lists nobody, pings_member_only refuses nobody and "
+        "marathons do not ask",
     ),
     ROLE_AUDIT_SKIP_ROLES_KEY: (
         "roles",

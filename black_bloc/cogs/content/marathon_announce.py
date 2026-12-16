@@ -9,7 +9,7 @@ import discord
 
 from ... import marathon as mt
 from ... import marathon_announce as ma
-from ... import optouts, timed_roles
+from ... import membership, optouts
 from ...actionlog import log_action
 from ...golive import now_iso
 from ...logkinds import VIA_DISCORD, VIA_WEBSITE, kind_via
@@ -64,7 +64,7 @@ from .marathon import (
     cog_of,
     get_marathon,
     list_marathons,
-    member_rule_timed,
+    pairings_of,
     run_by_id,
     runs_of,
     said_default,
@@ -546,7 +546,7 @@ async def role_rematch(
 
 
 async def roles_changed(bot: Any, guild_id: Any, key: str, value: Any, by: Any) -> None:
-    """marathon_optout_role_ids, marathon_member_role_ids or marathon_optout_except_role_ids was
+    """marathon_optout_role_ids, marathon_optout_except_role_ids or the Member roles were
     changed."""
     guild = bot.get_guild(int(guild_id))
     if guild is None:
@@ -556,8 +556,8 @@ async def roles_changed(bot: Any, guild_id: Any, key: str, value: Any, by: Any) 
 
 
 async def member_roles_changed(bot: Any, before: Any, after: Any) -> None:
-    """A member's standing under marathon_optout_role_ids (less the except roles) or under the
-    member rule flipped."""
+    """A member's standing under marathon_optout_role_ids (less the except roles) or as a Member
+    flipped."""
     guild = getattr(after, "guild", None)
     if guild is None or getattr(after, "bot", False) or not bot.db.is_connected:
         return
@@ -576,23 +576,13 @@ async def member_roles_changed(bot: Any, before: Any, after: Any) -> None:
 
 
 async def member_rule_flipped(bot: Any, guild: Any, before: Any, after: Any) -> None:
-    members = ma.member_roles(guild, bot.store)
-    if not members or ma.worn(before) == ma.worn(after):
-        return
-    timed = await member_rule_timed(bot, guild)
-    if ma.left_by_member_rule(before, members, timed) == ma.left_by_member_rule(
-        after, members, timed
-    ):
+    """Put on or took off a Member role; nothing for someone staff count as BaF anyway."""
+    roles = membership.role_ids(bot.store, guild.id)
+    if not roles or membership.is_member(before, roles) == membership.is_member(after, roles):
         return
     if int(after.id) in await baf_overrides(bot.db):
         return
     await role_rematch(bot, guild, via=VIA_DISCORD)
-
-
-async def timed_list_changed(bot: Any, guild: Any, *, actor: Any = None, via: str) -> None:
-    """The timed list gained or lost a role; only the member rule reads it."""
-    if ma.member_roles(guild, bot.store):
-        await role_rematch(bot, guild, actor=actor, via=via)
 
 
 async def clear_by_optout(bot: Any, guild: Any, member: Any) -> bool:
@@ -660,9 +650,9 @@ def baf_rule(
 
 
 def held_said(bot: Any, guild: Any, member: Any, role: Any) -> str:
-    """The opt-out role's reason wins; the member rule's only for someone it alone left out."""
-    members = ma.member_roles(guild, bot.store)
-    if role is None and member is not None and members:
+    """The opt-out role's reason wins; otherwise not a Member, or no longer in the server."""
+    members = membership.role_list(bot.store, guild.id)
+    if role is None and members:
         named = guild.get_role(members[0]) if hasattr(guild, "get_role") else None
         return words(
             bot, guild.id, MARATHON_NOT_BAF_MEMBER_WORD_KEY, role=getattr(named, "name", "")
@@ -675,41 +665,53 @@ def override_reason(bot: Any, guild: Any, row: Any) -> str:
     return reason or words(bot, guild.id, MARATHON_BAF_OVERRIDE_NO_REASON_KEY)
 
 
-MEMBER_ROLE_NAME = "member"
+async def matched_ids(bot: Any, guild: Any) -> set[int]:
+    """Every real person on a run of an active marathon, matched or held out."""
+    found: set[int] = set()
+    for listed in await list_marathons(bot.db, guild.id):
+        if not listed["active"]:
+            continue
+        for row in await runs_of(bot.db, listed["id"]):
+            for person in mt.people_of(row):
+                for one in (person.get("user_id"), person.get(mt.NOT_OURS_ID)):
+                    if one and not mt.is_generic(one):
+                        found.add(int(one))
+    return found
 
 
 async def member_rule_state(bot: Any, guild: Any) -> dict[str, Any]:
-    """Every timed-role holder and what the member rule does to them, read even while it is off."""
-    members = ma.member_roles(guild, bot.store)
-    timed = await timed_roles.role_ids(bot.db, guild.id)
+    """Everyone a marathon matched or pairs, and everyone staff count as BaF anyway, against the
+    Member rule; read even while it is off."""
+    roster = membership.roster(guild, bot.store)
     overrides = await baf_overrides(bot.db)
-    names = {int(getattr(role, "id", 0) or 0): str(role.name) for role in guild.roles or ()}
-    named = {one for one, name in names.items() if name.strip().lower() == MEMBER_ROLE_NAME}
-    holders = []
-    for member in ma.members_of(guild):
-        held = ma.worn(member) & set(timed)
-        if getattr(member, "bot", False) or not held:
+    matched = await matched_ids(bot, guild)
+    paired = {int(row["user_id"]) for row in await pairings_of(bot.db, guild.id)}
+    loaded = membership.loaded(guild)
+    people = []
+    for member_id in sorted(matched | paired | set(overrides)):
+        member = guild.get_member(member_id)
+        if getattr(member, "bot", False):
             continue
-        member_id = int(member.id)
-        holders.append(
+        standing = roster.standing(member_id)
+        people.append(
             {
                 "user_id": str(member_id),
-                "username": str(getattr(member, "name", "") or ""),
+                "username": str(getattr(member, "name", "") or "") or None,
                 "member_name": display_name(guild, member_id, str(member_id)),
-                "timed_roles": [names.get(one, str(one)) for one in timed if one in held],
-                "has_member_role": bool(ma.worn(member) & set(members)),
-                "has_role_named_member": bool(ma.worn(member) & named),
+                "in_server": True if member is not None else (False if loaded else None),
+                "has_member_role": membership.is_member(member, roster.roles),
+                "matched": member_id in matched,
+                "paired": member_id in paired,
                 "override": member_id in overrides,
-                "left_out": ma.left_by_member_rule(member, members, timed)
-                and member_id not in overrides,
+                "left_out": standing is False and member_id not in overrides,
             }
         )
-    holders.sort(key=lambda one: (one["member_name"].lower(), one["user_id"]))
+    people.sort(key=lambda one: (one["member_name"].lower(), one["user_id"]))
     return {
-        "member_role_ids": [str(one) for one in members],
-        "on": bool(members),
-        "timed_role_ids": [str(one) for one in timed],
-        "holders": holders,
+        "member_role_ids": [str(one) for one in membership.role_list(bot.store, guild.id)],
+        "on": roster.on,
+        "loaded": loaded,
+        "people": people,
     }
 
 
@@ -836,7 +838,6 @@ __all__ = [
     "member_rule_flipped",
     "member_rule_state",
     "optout_except_state",
-    "timed_list_changed",
     "role_rematch",
     "roles_changed",
     "set_baf_override",

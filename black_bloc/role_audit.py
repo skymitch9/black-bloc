@@ -5,6 +5,9 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any, NamedTuple
 
+from . import membership
+from .membership import ids, worn
+
 REMOVABLE = "removable"
 CANT = "cant"
 EXCLUDED = "excluded"
@@ -59,20 +62,6 @@ class Rule(NamedTuple):
     top_position: int = 0
 
 
-def ids(values: Iterable[Any] | None) -> frozenset[int]:
-    found: set[int] = set()
-    for one in values or ():
-        try:
-            found.add(int(getattr(one, "id", one)))
-        except (TypeError, ValueError):
-            continue
-    return frozenset(found)
-
-
-def worn(member: Any) -> frozenset[int]:
-    return ids(getattr(member, "roles", ()) or ())
-
-
 def top_position(guild: Any) -> int:
     me = getattr(guild, "me", None)
     top = getattr(me, "top_role", None)
@@ -117,7 +106,7 @@ def skip_reason(member: Any, rule: Rule) -> str | None:
     if member is None:
         return LEFT
     held = worn(member)
-    if held & rule.member_ids:
+    if membership.is_member(member, rule.member_ids):
         return NOW_MEMBER
     if held & rule.skip_ids:
         return SKIP_ROLE

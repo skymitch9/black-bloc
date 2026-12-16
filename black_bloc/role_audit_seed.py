@@ -1,4 +1,4 @@
-"""The role audit's two role keys are seeded from the marathon ones, once per guild, at boot."""
+"""The role audit's skip roles are seeded from the marathon opt-out roles, once per guild."""
 
 from __future__ import annotations
 
@@ -11,9 +11,7 @@ import discord
 
 from .actionlog import log_action
 from .settings_store import (
-    MARATHON_MEMBER_ROLE_IDS_KEY,
     MARATHON_OPTOUT_ROLE_IDS_KEY,
-    ROLE_AUDIT_MEMBER_ROLES_KEY,
     ROLE_AUDIT_SKIP_ROLES_KEY,
 )
 
@@ -21,7 +19,6 @@ log = logging.getLogger(__name__)
 
 PAIRS: tuple[tuple[str, str], ...] = (
     (ROLE_AUDIT_SKIP_ROLES_KEY, MARATHON_OPTOUT_ROLE_IDS_KEY),
-    (ROLE_AUDIT_MEMBER_ROLES_KEY, MARATHON_MEMBER_ROLE_IDS_KEY),
 )
 BUILD = "role-audit-seed"
 MIGRATED_KIND = "settings.migrated"

@@ -6,6 +6,7 @@ from typing import Any
 
 from discord.utils import escape_markdown
 
+from . import membership
 from . import role_audit as ra
 from . import role_audit_store as audit_store
 from .settings_store import (
@@ -16,7 +17,6 @@ from .settings_store import (
     PINGS_MEMBER_ONLY_SAID_KEY,
     PINGS_MEMBER_ONLY_UNMANAGED_KEY,
     PINGS_MEMBER_ONLY_UNSET_KEY,
-    ROLE_AUDIT_MEMBER_ROLES_KEY,
     ROLE_AUDIT_SKIP_ROLES_KEY,
 )
 
@@ -29,7 +29,7 @@ def switched_on(bot: Any, guild_id: int) -> bool:
 
 
 def member_ids(bot: Any, guild_id: int) -> frozenset[int]:
-    return ra.ids(bot.store.get(guild_id, ROLE_AUDIT_MEMBER_ROLES_KEY))
+    return membership.role_ids(bot.store, guild_id)
 
 
 def unset(bot: Any, guild_id: int) -> bool:
