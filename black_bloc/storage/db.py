@@ -10,7 +10,7 @@ import aiosqlite
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 115
+SCHEMA_VERSION = 116
 
 APPLICATION_FORMS_COLUMNS = """    id                INTEGER PRIMARY KEY AUTOINCREMENT,
     guild_id          INTEGER NOT NULL,
@@ -2138,6 +2138,7 @@ MEMBER_ROLES_ONE_KEY_SINCE = 115
 MEMBER_ROLES_KEY = "role_audit_member_role_ids"
 MEMBER_ROLES_RETIRED = "marathon_member_role_ids"
 MEMBER_ROLES_FOLDED = "member_roles_folded"
+MEMBER_ROLES_RETIRED_DROPPED_SINCE = 116
 EVENT_GRANT_INDEXES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS role_grants_one_open_per_event "
     "ON role_grants(guild_id, user_id, role_id, menu_id) "
@@ -2253,6 +2254,7 @@ class Database:
         await self._backfill_post_blocks(before)
         await self._store_the_tones(before)
         await self._fold_the_member_roles(before)
+        await self._drop_the_retired_member_key(before)
         await self._conn.execute(
             "INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('schema_version', ?)",
             (str(SCHEMA_VERSION),),
@@ -2434,6 +2436,19 @@ class Database:
             "INSERT OR REPLACE INTO schema_meta(key, value) VALUES (?, ?)",
             (MEMBER_ROLES_FOLDED, datetime.now(UTC).isoformat()),
         )
+
+    async def _drop_the_retired_member_key(self, before: int) -> None:
+        """Schema 116: the retired Member key goes, only once the fold has copied it."""
+        if before >= MEMBER_ROLES_RETIRED_DROPPED_SINCE:
+            return
+        marked = await self.conn.execute(
+            "SELECT 1 FROM schema_meta WHERE key = ?", (MEMBER_ROLES_FOLDED,)
+        )
+        if await marked.fetchone() is None:
+            return
+        cur = await self.conn.execute("DELETE FROM settings WHERE key = ?", (MEMBER_ROLES_RETIRED,))
+        if cur.rowcount and cur.rowcount > 0:
+            log.warning("database: %d %s row(s) removed", cur.rowcount, MEMBER_ROLES_RETIRED)
 
     async def _index_event_grants(self) -> None:
         for sql in EVENT_GRANT_INDEXES:
