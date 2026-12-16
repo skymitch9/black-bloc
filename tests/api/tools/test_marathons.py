@@ -1227,7 +1227,7 @@ def rows_of(client):
     return {one["username"]: one for one in found}
 
 
-async def test_the_member_rule_preview_reads_while_off_and_the_rule_leaves_sky_out(
+async def test_the_member_rule_preview_reads_while_off_and_turning_it_on_leaves_sky_out(
     client, sign_in, web, cog, wf
 ):
     assert not client.get("/api/marathons/member-rule").is_success
@@ -1242,7 +1242,7 @@ async def test_the_member_rule_preview_reads_while_off_and_the_rule_leaves_sky_o
     assert off.status_code == 200, off.text
     found = off.json()
     assert found["member_role_ids"] == [] and found["on"] is False and found["loaded"] is True
-    assert found["mode"] == "shadow"
+    assert found["mode"] == "on"
     rows = {one["username"]: one for one in found["people"]}
     assert set(rows) == {"sky"}
     assert rows["sky"] | {"member_name": None} == {
@@ -1259,11 +1259,12 @@ async def test_the_member_rule_preview_reads_while_off_and_the_rule_leaves_sky_o
     }
 
     member = str(wf.PLAIN_ROLE_ID)
+    assert client.put("/api/settings/marathon_member_rule_mode", json={"value": "off"}).is_success
     put = client.put("/api/settings/role_audit_member_role_ids", json={"value": [member]})
 
     assert put.status_code == 200, put.text
     on = client.get("/api/marathons/member-rule").json()
-    assert on["on"] is True and on["member_role_ids"] == [member] and on["mode"] == "shadow"
+    assert on["on"] is True and on["member_role_ids"] == [member] and on["mode"] == "off"
     assert rows_of(client)["sky"]["left_out"] is True
     assert person(client.get(people).json(), "Sky")[1]
     assert "web.marathon.role_opted_out" not in [one for one, _ in await wf.web_rows_in(web.db)]

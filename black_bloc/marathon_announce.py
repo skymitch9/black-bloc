@@ -29,7 +29,6 @@ BAD_OPT_CODE = "bad_opt"
 NOT_BAF = "Nobody from BaF with that id is on **{marathon}**, so nothing was changed."
 NOT_BAF_CODE = "not_baf"
 RULE_ON = "on"
-RULE_SHADOW = "shadow"
 
 IN = "in"
 OUT = "out"
@@ -313,45 +312,17 @@ def acting_mode(store: Any, guild_id: Any) -> str | None:
     """The mode marathons act on: None while the Member key is blank."""
     if not membership.role_ids(store, guild_id):
         return None
-    mode = rule_mode(store, guild_id)
-    return mode if mode in (RULE_ON, RULE_SHADOW) else None
+    return RULE_ON if rule_mode(store, guild_id) == RULE_ON else None
 
 
-def left_by_member_rule(member: Any, member_role_ids: Any, timed_role_ids: Any) -> bool:
-    """A timed-role holder wearing none of the member roles; never anyone while either is blank."""
-    members = membership.ids(member_role_ids)
-    timed = membership.ids(timed_role_ids)
-    if not members or not timed or getattr(member, "bot", False):
-        return False
-    held = membership.worn(member)
-    return bool(held & timed) and not held & members
-
-
-def member_rule_holders(guild: Any, member_role_ids: Any, timed_role_ids: Any) -> set[int]:
-    if not member_role_ids or not timed_role_ids:
-        return set()
-    return {
-        int(member.id)
-        for member in membership.everyone(guild)
-        if left_by_member_rule(member, member_role_ids, timed_role_ids)
-    }
-
-
-def not_ours(guild: Any, store: Any, overrides: Any, timed: Any = ()) -> NotOurs:
+def not_ours(guild: Any, store: Any, overrides: Any) -> NotOurs:
     """Who is not BaF in marathons: everyone wearing a role of marathon_optout_role_ids and none of
-    marathon_optout_except_role_ids, less the people staff count as BaF anyway, and by the mode:
-    `on`, everyone who is not a Member; `shadow`, every timed-role holder (`timed`) wearing no
-    Member role."""
+    marathon_optout_except_role_ids, less the people staff count as BaF anyway, and with the mode
+    `on` everyone who is not a Member."""
     out = optout_holders(guild, store)
-    mode = acting_mode(store, guild.id)
-    if mode == RULE_ON:
+    if acting_mode(store, guild.id) == RULE_ON:
         roster = membership.roster(guild, store)
         return NotOurs(out | non_members(guild, roster), overrides, roster)
-    if mode == RULE_SHADOW and timed:
-        roles = membership.role_ids(store, guild.id)
-        out |= member_rule_holders(guild, roles, timed)
-        unloaded = None if membership.loaded(guild) else membership.Roster(roles, None)
-        return NotOurs(out, overrides, unloaded)
     return NotOurs(out, overrides)
 
 
@@ -867,10 +838,7 @@ __all__ = [
     "not_ours",
     "NotOurs",
     "RULE_ON",
-    "RULE_SHADOW",
     "acting_mode",
-    "left_by_member_rule",
-    "member_rule_holders",
     "non_members",
     "role_holders",
     "rule_mode",

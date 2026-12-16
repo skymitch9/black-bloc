@@ -3,7 +3,6 @@ each run's own answer and who is written without an @."""
 
 from __future__ import annotations
 
-import json
 import logging
 from contextlib import nullcontext
 from typing import Any
@@ -68,7 +67,6 @@ from .marathon import (
     cog_of,
     get_marathon,
     list_marathons,
-    member_rule_timed,
     pairings_of,
     run_by_id,
     runs_of,
@@ -118,7 +116,6 @@ NOT_A_MEMBER_CODE = "not_a_member"
 NEEDS_REASON_CODE = "reason_needed"
 REASON_MAX = 300
 CLEARED_BY_OPTOUT = "marathon.override_cleared_by_optout"
-WOULD_HOLD = "marathon.would_hold_out"
 
 
 def announces(bot: Any, guild_id: int, marathon: Any) -> bool:
@@ -534,11 +531,9 @@ async def rule_rematch(
 ) -> dict[str, Any]:
     """The one follow-up of a rematch: whoever a rule now holds out or lets back has their public
     posts follow the opt-out's own path, logged once. `locked`: the caller holds the marathon's
-    lock and syncs its runs; `read`: a schedule read, where only the rules' moves are followed.
-    In shadow it is main's: a read or a staff move only re-matches, the rest follows `ours`."""
+    lock and syncs its runs; `read`: a schedule read, where only the rules' moves are followed."""
     cog = cog_of(bot)
     locked = locked or read
-    as_main = ma.acting_mode(bot.store, guild.id) == ma.RULE_SHADOW
     found: dict[str, Any] = {"out": [], "in": [], "marathons": [], "matched": 0}
     went_out: set[int] = set()
     came_in: set[int] = set()
@@ -549,16 +544,14 @@ async def rule_rematch(
                 continue
             ours, held = ours_and_held(await runs_of(bot.db, fresh["id"]))
             found["matched"] += await cog.rematch(guild, fresh)
-            if as_main and locked:
-                continue
             now_ours, now_held = ours_and_held(await runs_of(bot.db, fresh["id"]))
-            moved = (ours ^ now_ours) if as_main else held ^ now_held
+            moved = held ^ now_held
             if ours == now_ours and held == now_held:
                 continue
             found["marathons"].append(int(fresh["id"]))
             went_out |= now_held - held
             came_in |= held - now_held
-            if moved and not read and not as_main:
+            if moved and not read:
                 moved |= ours ^ now_ours
             fresh = await get_marathon(bot.db, guild.id, fresh["id"])
             if not locked:
@@ -586,58 +579,7 @@ async def rule_rematch(
             actor=actor,
             details={"members": sorted(members), "marathons": found["marathons"], "via": via},
         )
-    await noted(bot, guild)
     return found
-
-
-async def noted(bot: Any, guild: Any) -> None:
-    """`note_would_hold`, never in the way of whatever called it."""
-    try:
-        await note_would_hold(bot, guild)
-    except Exception as exc:
-        log.warning(
-            "marathon: the would-hold note for %s did not finish - %s",
-            guild.id,
-            spot.reason_of(exc),
-        )
-
-
-async def note_would_hold(bot: Any, guild: Any) -> None:
-    """In shadow, one log row each time the people the Member rule would hold out change."""
-    if ma.rule_mode(bot.store, guild.id) != ma.RULE_SHADOW:
-        return
-    if membership.roster(guild, bot.store).members is None:
-        return
-    state = await member_rule_state(bot, guild)
-    would = [one for one in state["people"] if one["left_out"]]
-    members = sorted(int(one["user_id"]) for one in would)
-    last = await last_would_hold(bot.db, guild.id)
-    if last == members or (last is None and not members):
-        return
-    await log_action(
-        bot,
-        guild,
-        "marathon.would_hold_out",
-        details={
-            "members": members,
-            "new": sorted(int(one["user_id"]) for one in would if not one["held_now"]),
-            "names": [one["member_name"] for one in would],
-        },
-    )
-
-
-async def last_would_hold(db: Any, guild_id: int) -> list[int] | None:
-    cur = await db.conn.execute(
-        "SELECT details FROM action_log WHERE guild_id = ? AND kind = ? ORDER BY id DESC LIMIT 1",
-        (int(guild_id), WOULD_HOLD),
-    )
-    row = await cur.fetchone()
-    if row is None:
-        return None
-    try:
-        return sorted(int(one) for one in json.loads(row["details"] or "{}").get("members") or ())
-    except (TypeError, ValueError, AttributeError):
-        return []
 
 
 async def roles_changed(bot: Any, guild_id: Any, key: str, value: Any, by: Any) -> None:
@@ -671,34 +613,15 @@ async def member_roles_changed(bot: Any, before: Any, after: Any) -> None:
 
 
 async def member_rule_flipped(bot: Any, guild: Any, before: Any, after: Any) -> None:
-    """Their standing under the acting rule flipped; nothing for someone staff count as BaF
-    anyway. In shadow a Member-role move alone only notes the would-be list."""
-    mode = ma.acting_mode(bot.store, guild.id)
+    """Their Member standing flipped; nothing for someone staff count as BaF anyway."""
     roles = membership.role_ids(bot.store, guild.id)
-    if mode is None or membership.worn(before) == membership.worn(after):
+    if ma.acting_mode(bot.store, guild.id) is None:
         return
-    member_moved = membership.is_member(before, roles) != membership.is_member(after, roles)
-    if mode == ma.RULE_SHADOW:
-        timed = await member_rule_timed(bot, guild)
-        if ma.left_by_member_rule(before, roles, timed) == ma.left_by_member_rule(
-            after, roles, timed
-        ):
-            if member_moved:
-                await noted(bot, guild)
-            return
-    elif not member_moved:
+    if membership.is_member(before, roles) == membership.is_member(after, roles):
         return
     if int(after.id) in await baf_overrides(bot.db):
-        if mode == ma.RULE_SHADOW and member_moved:
-            await noted(bot, guild)
         return
     await role_rematch(bot, guild, via=VIA_DISCORD)
-
-
-async def timed_list_changed(bot: Any, guild: Any, *, actor: Any = None, via: str) -> None:
-    """The timed list gained or lost a role; only the shadow rule reads it."""
-    if ma.acting_mode(bot.store, guild.id) == ma.RULE_SHADOW:
-        await role_rematch(bot, guild, actor=actor, via=via)
 
 
 async def member_left(bot: Any, member: Any) -> None:
@@ -706,25 +629,22 @@ async def member_left(bot: Any, member: Any) -> None:
     guild = getattr(member, "guild", None)
     if guild is None or getattr(member, "bot", False) or not bot.db.is_connected:
         return
-    mode = ma.acting_mode(bot.store, guild.id)
-    if mode is None or not membership.is_member(member, membership.role_ids(bot.store, guild.id)):
+    if ma.acting_mode(bot.store, guild.id) is None:
+        return
+    if not membership.is_member(member, membership.role_ids(bot.store, guild.id)):
         return
     if int(member.id) in await baf_overrides(bot.db):
-        return
-    if mode == ma.RULE_SHADOW:
-        await noted(bot, guild)
         return
     await role_rematch(bot, guild, via=VIA_DISCORD)
 
 
 async def members_loaded(bot: Any, guilds: Any = None) -> None:
     """At ready, and at the first tick that finds a guild's member list loaded: with the mode on
-    the Member rule is applied to everyone; in shadow the would-be list is noted."""
+    the Member rule is applied to everyone."""
     cog = cog_of(bot)
     waiting = getattr(cog, "member_rule_waiting", set())
     for guild in list(getattr(bot, "guilds", None) or () if guilds is None else guilds):
-        mode = ma.acting_mode(bot.store, guild.id)
-        if mode is None:
+        if ma.acting_mode(bot.store, guild.id) is None:
             waiting.discard(int(guild.id))
             continue
         if not membership.loaded(guild):
@@ -732,10 +652,7 @@ async def members_loaded(bot: Any, guilds: Any = None) -> None:
             continue
         waiting.discard(int(guild.id))
         try:
-            if mode == ma.RULE_SHADOW:
-                await noted(bot, guild)
-            else:
-                await role_rematch(bot, guild, via=VIA_DISCORD)
+            await role_rematch(bot, guild, via=VIA_DISCORD)
         except Exception as exc:
             log.warning(
                 "marathon member rule: the ready rematch of %s failed - %s: %s",
@@ -1020,12 +937,9 @@ __all__ = [
     "member_roles_changed",
     "members_loaded",
     "member_rule_flipped",
-    "timed_list_changed",
     "member_rule_state",
     "optout_except_state",
     "held_ids",
-    "note_would_hold",
-    "noted",
     "role_rematch",
     "roles_changed",
     "rule_rematch",

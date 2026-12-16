@@ -7923,8 +7923,9 @@ MARATHON_PEOPLE_BUTTON_LINK_NEAR_KEY = "marathon_people_button_link_near"
 MARATHON_OPTOUT_ROLE_IDS_KEY = "marathon_optout_role_ids"
 MARATHON_NOT_BAF_ROLE_WORD_KEY = "marathon_not_baf_role_word"
 MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY = "marathon_optout_except_role_ids"
-MARATHON_MEMBER_RULE_MODES = ("off", "shadow", "on")
+MARATHON_MEMBER_RULE_MODES = ("off", "on")
 MARATHON_MEMBER_RULE_MODE_KEY = "marathon_member_rule_mode"
+READ_AS: dict[str, dict[str, str]] = {MARATHON_MEMBER_RULE_MODE_KEY: {"shadow": "on"}}
 MARATHON_NOT_BAF_MEMBER_WORD_KEY = "marathon_not_baf_member_word"
 MARATHON_BAF_OVERRIDE_WORD_KEY = "marathon_baf_override_word"
 MARATHON_POSTS_OPTED_OUT_WORD_KEY = "marathon_posts_opted_out_word"
@@ -8233,12 +8234,10 @@ MARATHON_SETTINGS: dict[str, tuple[str, Any, str]] = {
     ),
     MARATHON_MEMBER_RULE_MODE_KEY: (
         "enum",
-        "shadow",
-        "which rule marathons act on (role_audit_member_role_ids): on leaves everyone without "
-        "a Member role, or no longer in the server, out of BaF; test — the default — keeps the "
-        "earlier rule acting (a timed-role holder with no Member role is left out) and lists "
-        "who on would leave out (marathon.would_hold_out in the log); off leaves out nobody by "
-        "either rule. Pings and the role audit are not affected",
+        "on",
+        "whether marathons act on the Member rule (role_audit_member_role_ids): on — the "
+        "default — leaves everyone without a Member role, or no longer in the server, out of "
+        "BaF; off leaves out nobody by it. Pings and the role audit are not affected",
     ),
     MARATHON_HOST_HIGHLIGHTS_KEY: (
         "bool",
@@ -14077,9 +14076,13 @@ class SettingsStore:
                 retired.add(key)
                 continue
             try:
-                cache[(row["guild_id"], key)] = json.loads(row["value"])
+                value = json.loads(row["value"])
             except (TypeError, ValueError):
                 retired.add(key)
+                continue
+            if key in READ_AS and isinstance(value, str):
+                value = READ_AS[key].get(value, value)
+            cache[(row["guild_id"], key)] = value
         self._cache = cache
         log.info("settings loaded: %d row(s)", len(self._cache))
         if retired:
