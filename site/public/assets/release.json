@@ -1,7 +1,8 @@
 {
-  "release": "v291",
-  "commit": "b82a1fbe",
+  "release": "v292",
+  "commit": "3e63978c",
   "changed_features": [
-    "marathon"
+    "marathon",
+    "rolemenu"
   ]
 }
