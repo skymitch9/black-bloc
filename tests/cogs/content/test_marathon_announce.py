@@ -2653,3 +2653,24 @@ async def test_a_read_completes_when_the_rules_follow_up_raises(bot, cog, monkey
     assert not await sky_is_ours(bot, marathon)
     assert (await details_of(bot.db, "marathon.role_opted_out"))["members"] == [SKY]
     assert (await fresh(bot, marathon))["last_fetch_ok"] == 1
+
+
+async def test_in_shadow_unpairing_a_held_person_leaves_their_highlight_down_as_on_main(bot, cog):
+    from black_bloc.cogs.content.marathon import unpair_runner
+
+    marathon, post = await shadow_ready(bot, cog, MEMBER_R)
+    wear(bot, sky_wearing(MEMBER_R), Holder(GUEST, [TIMED_ROLE], "Guest"))
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
+    rows = len(await kinds(bot.db))
+
+    await pair_runner(bot, bot.guild, FakeActor(), marathon, "Sky", GUEST)
+    assert sky_spot(await agrees(bot, "shadow")) == ("held", GUEST)
+    assert "took down" in post.content
+    (pairing,) = await cogmod.pairings_of(bot.db, GUILD)
+    await unpair_runner(bot, bot.guild, FakeActor(), marathon, pairing)
+
+    row, sky = await sky_on(bot, marathon)
+    assert sky["user_id"] == SKY and mt.is_ours(row) and row["public_removed"] == 1
+    assert "took down" in post.content
+    new = (await kinds(bot.db))[rows:]
+    assert not [one for one in new if "role_opted" in one or "highlight_restored" in one]

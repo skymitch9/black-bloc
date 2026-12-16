@@ -534,9 +534,11 @@ async def rule_rematch(
 ) -> dict[str, Any]:
     """The one follow-up of a rematch: whoever a rule now holds out or lets back has their public
     posts follow the opt-out's own path, logged once. `locked`: the caller holds the marathon's
-    lock and syncs its runs; `read`: a schedule read, where only the rules' moves are followed."""
+    lock and syncs its runs; `read`: a schedule read, where only the rules' moves are followed.
+    In shadow it is main's: a read or a staff move only re-matches, the rest follows `ours`."""
     cog = cog_of(bot)
     locked = locked or read
+    as_main = ma.acting_mode(bot.store, guild.id) == ma.RULE_SHADOW
     found: dict[str, Any] = {"out": [], "in": [], "marathons": [], "matched": 0}
     went_out: set[int] = set()
     came_in: set[int] = set()
@@ -547,14 +549,16 @@ async def rule_rematch(
                 continue
             ours, held = ours_and_held(await runs_of(bot.db, fresh["id"]))
             found["matched"] += await cog.rematch(guild, fresh)
+            if as_main and locked:
+                continue
             now_ours, now_held = ours_and_held(await runs_of(bot.db, fresh["id"]))
-            moved = held ^ now_held
-            if ours == now_ours and not moved:
+            moved = (ours ^ now_ours) if as_main else held ^ now_held
+            if ours == now_ours and held == now_held:
                 continue
             found["marathons"].append(int(fresh["id"]))
             went_out |= now_held - held
             came_in |= held - now_held
-            if moved and not read:
+            if moved and not read and not as_main:
                 moved |= ours ^ now_ours
             fresh = await get_marathon(bot.db, guild.id, fresh["id"])
             if not locked:
