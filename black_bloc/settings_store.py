@@ -7923,6 +7923,8 @@ MARATHON_PEOPLE_BUTTON_LINK_NEAR_KEY = "marathon_people_button_link_near"
 MARATHON_OPTOUT_ROLE_IDS_KEY = "marathon_optout_role_ids"
 MARATHON_NOT_BAF_ROLE_WORD_KEY = "marathon_not_baf_role_word"
 MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY = "marathon_optout_except_role_ids"
+MARATHON_MEMBER_RULE_MODES = ("off", "shadow", "on")
+MARATHON_MEMBER_RULE_MODE_KEY = "marathon_member_rule_mode"
 MARATHON_NOT_BAF_MEMBER_WORD_KEY = "marathon_not_baf_member_word"
 MARATHON_BAF_OVERRIDE_WORD_KEY = "marathon_baf_override_word"
 MARATHON_POSTS_OPTED_OUT_WORD_KEY = "marathon_posts_opted_out_word"
@@ -8228,6 +8230,15 @@ MARATHON_SETTINGS: dict[str, tuple[str, Any, str]] = {
         "roles that outrank marathon_optout_role_ids: a member wearing one of these is not left "
         "out of BaF by an opt-out role (the member rule still applies). Blank turns the rule "
         "off. Changed on the website only. none by default",
+    ),
+    MARATHON_MEMBER_RULE_MODE_KEY: (
+        "enum",
+        "shadow",
+        "whether marathons act on the Member rule (role_audit_member_role_ids): on leaves "
+        "everyone without a Member role, or no longer in the server, out of BaF; test — the "
+        "default — changes nobody and only lists who would be left out "
+        "(marathon.would_hold_out in the log); off ignores it. Pings and the role audit are "
+        "not affected",
     ),
     MARATHON_HOST_HIGHLIGHTS_KEY: (
         "bool",
@@ -10667,6 +10678,7 @@ KEY_HELP.update({key: said for key, (_, _, said) in MARATHON_SETTINGS.items()})
 KEY_TYPES.update({key: "text" for key in MARATHON_WORDS})
 KEY_HELP.update({key: said for key, (_, _, said) in MARATHON_WORDS.items()})
 KEY_CHOICES[MARATHON_MODE_KEY] = MARATHON_MODES
+KEY_CHOICES[MARATHON_MEMBER_RULE_MODE_KEY] = MARATHON_MEMBER_RULE_MODES
 KEY_CHOICES[MARATHON_FEED_ACTION_KEY] = MARATHON_FEED_ACTIONS
 KEY_CHOICES[MARATHON_FEED_NOTICE_WHEN_KEY] = MARATHON_FEED_NOTICE_WHENS
 KEY_CHOICES[MARATHON_REMINDER_ON_MOVE_KEY] = MARATHON_REMINDER_ON_MOVES

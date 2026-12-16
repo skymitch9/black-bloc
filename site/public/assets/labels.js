@@ -373,6 +373,7 @@ export const LABELS = {
   marathon_optout_role_ids: "Roles whose holders are not BaF in marathons",
   marathon_not_baf_role_word: "How the site names someone a role keeps out of BaF",
   marathon_optout_except_role_ids: "Roles that keep a holder BaF despite a not-BaF role",
+  marathon_member_rule_mode: "Whether marathons leave out people without the Member role",
   marathon_not_baf_member_word: "How the site names someone without the Member role",
   marathon_baf_override_word: "How the site names someone counted as BaF anyway",
   marathon_posts_opted_out_word: "How the Opted out list names a person out of a marathon’s posts",

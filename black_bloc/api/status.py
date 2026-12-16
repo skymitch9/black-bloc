@@ -29,6 +29,7 @@ NOT_A_FEATURE = (
     "chat_llm_mode",
     "chat_memory_mode",
     "chat_review_mode",
+    "marathon_member_rule_mode",
 )
 ACTIONS_DEFAULT_LIMIT = 50
 ACTIONS_MAX_LIMIT = 200

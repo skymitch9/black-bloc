@@ -527,11 +527,12 @@ LEFT = 7
 
 
 class Keys:
-    def __init__(self, optout=(), members=(), excepted=()):
+    def __init__(self, optout=(), members=(), excepted=(), mode="on"):
         self.values = {
             "marathon_optout_role_ids": list(optout),
             "role_audit_member_role_ids": list(members),
             "marathon_optout_except_role_ids": list(excepted),
+            "marathon_member_rule_mode": mode,
         }
 
     def get(self, guild_id, key):
@@ -573,7 +574,7 @@ def test_someone_who_has_left_a_loaded_server_is_not_ours_though_never_listed():
     found = ma.not_ours(member_crowd(), Keys([], [MEMBER]), ())
 
     assert LEFT not in set(found)
-    assert found.holds(LEFT) and LEFT in found
+    assert found.holds(LEFT) and LEFT not in found
 
 
 def test_an_unloaded_member_list_removes_nobody_and_keeps_each_stored_answer():

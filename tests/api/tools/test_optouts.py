@@ -128,6 +128,8 @@ async def test_the_member_rule_lands_on_the_opted_out_list_in_its_own_words(
     )
     await web.db.conn.commit()
     await web.store.set(wf.GUILD_ID, "role_audit_member_role_ids", [6500])
+    assert "50" not in {one["user_id"] for one in (await roll_up(web, web.guild))["people"]}
+    await web.store.set(wf.GUILD_ID, "marathon_member_rule_mode", "on")
     found = await roll_up(web, web.guild)
 
     assert "52" not in {one["user_id"] for one in found["people"]}

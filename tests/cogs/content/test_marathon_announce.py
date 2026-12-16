@@ -1095,6 +1095,7 @@ STAFF_ROLE = 6100
 OPTOUT_KEY = "marathon_optout_role_ids"
 MEMBER_KEY = "role_audit_member_role_ids"
 EXCEPT_KEY = "marathon_optout_except_role_ids"
+RULE_MODE_KEY = "marathon_member_rule_mode"
 
 
 class Holder:
@@ -1262,7 +1263,7 @@ async def test_the_marathon_cog_hooks_the_role_setting_when_it_loads():
     )
     await cogmod.Marathons.cog_load(made)
 
-    assert hooked == [OPTOUT_KEY, MEMBER_KEY, EXCEPT_KEY]
+    assert hooked == [OPTOUT_KEY, MEMBER_KEY, EXCEPT_KEY, RULE_MODE_KEY]
 
 
 async def test_the_role_rule_reads_in_the_sites_words(bot, cog):
@@ -1306,6 +1307,7 @@ async def member_rule_ready(bot, cog, *roles):
     post = the_highlight(await highlighted(bot, cog, marathon))
     await timed_roles.add(bot.db, GUILD, TIMED_ROLE, "Runner")
     wear(bot, sky_wearing(*roles))
+    await bot.store.set(GUILD, RULE_MODE_KEY, "on")
     bot.store.on_change(MEMBER_KEY, partial(announce.roles_changed, bot))
     bot.store.on_change(OPTOUT_KEY, partial(announce.roles_changed, bot))
     return marathon, post
@@ -1913,3 +1915,202 @@ async def test_a_member_key_one_person_wears_applies_the_rule(bot, cog):
     await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE, 999999])
 
     assert not await sky_is_ours(bot, marathon) and "took down" in post.content
+
+
+def the_world(bot):
+    return [
+        (one.id, one.content, len(one.edits), one.pinned, one.deleted) for one in every_post(bot)
+    ]
+
+
+async def shadow_ready(bot, cog, *roles):
+    from functools import partial
+
+    marathon, post = await member_rule_ready(bot, cog, *roles)
+    bot.store.on_change(RULE_MODE_KEY, partial(announce.roles_changed, bot))
+    await bot.store.set(GUILD, RULE_MODE_KEY, "shadow")
+    return marathon, post
+
+
+def test_the_member_rule_mode_ships_in_shadow():
+    from black_bloc import settings_store
+
+    kind, default, _help = settings_store.MARATHON_SETTINGS["marathon_member_rule_mode"]
+    assert (kind, default) == ("enum", "shadow")
+    assert settings_store.KEY_CHOICES["marathon_member_rule_mode"] == ("off", "shadow", "on")
+
+
+async def test_in_shadow_the_member_rule_changes_nobody_and_lists_who_it_would_hold(bot, cog):
+    marathon, post = await shadow_ready(bot, cog)
+    world = the_world(bot)
+    runs = [dict(one) for one in await cogmod.runs_of(bot.db, marathon["id"])]
+
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE], by=FakeActor.id)
+    await announce.role_rematch(bot, bot.guild)
+    bot.guilds = [bot.guild]
+    await announce.members_loaded(bot)
+
+    assert await sky_is_ours(bot, marathon) and the_world(bot) == world
+    assert [dict(one) for one in await cogmod.runs_of(bot.db, marathon["id"])] == runs
+    assert not [one for one in await kinds(bot.db) if "role_opted" in one]
+    assert (await kinds(bot.db)).count("marathon.would_hold_out") == 1
+    assert (await details_of(bot.db, "marathon.would_hold_out"))["members"] == [SKY]
+    state = await announce.member_rule_state(bot, bot.guild)
+    assert state["mode"] == "shadow"
+    assert [one["user_id"] for one in state["people"] if one["left_out"]] == [str(SKY)]
+
+
+async def test_in_shadow_a_new_row_only_when_the_would_be_list_changes(bot, cog):
+    _marathon, _post = await shadow_ready(bot, cog)
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
+
+    wear(bot, sky_wearing(MEMBER_R))
+    await announce.role_rematch(bot, bot.guild)
+    wear(bot, sky_wearing())
+    await announce.role_rematch(bot, bot.guild)
+
+    found = [one for one in await kinds(bot.db) if one == "marathon.would_hold_out"]
+    assert len(found) == 3
+    assert (await details_of(bot.db, "marathon.would_hold_out"))["members"] == [SKY]
+
+
+async def test_turning_the_rule_on_applies_it_and_back_to_shadow_releases_it(bot, cog):
+    marathon, post = await shadow_ready(bot, cog)
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
+    assert await sky_is_ours(bot, marathon)
+
+    await bot.store.set(GUILD, RULE_MODE_KEY, "on", by=FakeActor.id)
+
+    assert not await sky_is_ours(bot, marathon) and "took down" in post.content
+    assert (await details_of(bot.db, "web.marathon.role_opted_out"))["members"] == [SKY]
+
+    await bot.store.set(GUILD, RULE_MODE_KEY, "shadow", by=FakeActor.id)
+
+    assert await sky_is_ours(bot, marathon) and "**Super Metroid**" in post.content
+    assert (await details_of(bot.db, "web.marathon.role_opted_in"))["members"] == [SKY]
+
+
+async def test_off_ignores_the_rule_and_keeps_an_opt_out_role_and_a_hand_removal(bot, cog):
+    marathon, post = await shadow_ready(bot, cog, STAFF_R)
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
+    await bot.store.set(GUILD, RULE_MODE_KEY, "on")
+    assert not await sky_is_ours(bot, marathon)
+
+    await bot.store.set(GUILD, OPTOUT_KEY, [STAFF_ROLE])
+    noted = (await kinds(bot.db)).count("marathon.would_hold_out")
+    await bot.store.set(GUILD, RULE_MODE_KEY, "off")
+
+    assert not await sky_is_ours(bot, marathon) and "took down" in post.content
+    assert (await kinds(bot.db)).count("marathon.would_hold_out") == noted
+    await bot.store.clear(GUILD, OPTOUT_KEY)
+    assert await sky_is_ours(bot, marathon)
+
+
+async def read_due(bot, cog, marathon):
+    await cogmod.update_marathon(
+        bot.db, marathon["id"], last_fetched_at=(cog.clock() - timedelta(days=2)).isoformat()
+    )
+
+
+async def test_a_schedule_read_at_ready_holds_a_non_member_out_logged_with_posts_following(
+    bot, cog
+):
+    marathon, post = await member_rule_ready(bot, cog)
+    bot.guild.chunked = False
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
+    assert await sky_is_ours(bot, marathon)
+    fetched = (await kinds(bot.db)).count("marathon.fetched")
+    await read_due(bot, cog, marathon)
+    bot.guilds = [bot.guild]
+    bot.guild.chunked = True
+
+    await cog.on_ready()
+
+    assert (await kinds(bot.db)).count("marathon.fetched") == fetched + 1
+    assert not await sky_is_ours(bot, marathon) and "took down" in post.content
+    assert (await details_of(bot.db, "marathon.role_opted_out"))["members"] == [SKY]
+    assert (await kinds(bot.db)).count("marathon.role_opted_out") == 1
+
+
+async def test_a_schedule_read_lets_back_a_member_whose_update_was_missed_highlight_too(bot, cog):
+    marathon, post = await member_rule_ready(bot, cog)
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
+    assert not await sky_is_ours(bot, marathon) and "took down" in post.content
+    bot.guilds = [bot.guild]
+    wear(bot, sky_wearing(MEMBER_R))
+    bot.guild.chunked = False
+    await cog.on_member_update(sky_wearing(), sky_wearing(MEMBER_R))
+    assert not await sky_is_ours(bot, marathon)
+    bot.guild.chunked = True
+    await read_due(bot, cog, marathon)
+
+    await cog.tick_once()
+
+    assert await sky_is_ours(bot, marathon) and "**Super Metroid**" in post.content
+    assert (await details_of(bot.db, "marathon.role_opted_in"))["members"] == [SKY]
+
+
+async def test_a_ready_before_the_member_list_loads_applies_the_rule_at_the_first_loaded_tick(
+    bot, cog
+):
+    marathon, post = await member_rule_ready(bot, cog)
+    bot.guild.chunked = False
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
+    bot.guilds = [bot.guild]
+
+    await cog.on_ready()
+
+    assert await sky_is_ours(bot, marathon) and cog.member_rule_waiting == {GUILD}
+    await cog.tick_once()
+    assert await sky_is_ours(bot, marathon) and cog.member_rule_waiting == {GUILD}
+
+    bot.guild.chunked = True
+    await cog.tick_once()
+
+    assert not await sky_is_ours(bot, marathon) and "took down" in post.content
+    assert (await details_of(bot.db, "marathon.role_opted_out"))["members"] == [SKY]
+    assert cog.member_rule_waiting == set()
+
+
+async def test_staff_count_a_linked_leaver_as_baf_and_it_survives_a_rematch(bot, cog):
+    marathon, post = await member_rule_ready(bot, cog, MEMBER_R)
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
+    wear(bot)
+    await announce.role_rematch(bot, bot.guild)
+    assert not await sky_is_ours(bot, marathon) and "took down" in post.content
+    rule = announce.baf_rule(bot, bot.guild, held=SKY)
+    assert rule["move"] == "set"
+
+    said = await announce.set_baf_override(bot, bot.guild, FakeActor(), SKY, True, reason="r")
+
+    assert said.ok
+    assert await sky_is_ours(bot, marathon) and "**Super Metroid**" in post.content
+    assert (await details_of(bot.db, "marathon.role_opted_in"))["members"] == [SKY]
+    await announce.role_rematch(bot, bot.guild)
+    bot.guilds = [bot.guild]
+    await announce.members_loaded(bot)
+    assert await sky_is_ours(bot, marathon) and "**Super Metroid**" in post.content
+
+    back = await announce.set_baf_override(bot, bot.guild, FakeActor(), SKY, False)
+    assert back.ok and not await sky_is_ours(bot, marathon) and "took down" in post.content
+
+
+async def test_staff_count_a_paired_leaver_as_baf_and_it_survives_a_rematch(bot, cog):
+    marathon, post = await member_rule_ready(bot, cog, MEMBER_R)
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
+    await pair_runner(bot, bot.guild, FakeActor(), marathon, "Sky", 77)
+    await announce.role_rematch(bot, bot.guild)
+    row, sky = await sky_on(bot, marathon)
+    assert sky["user_id"] is None and sky[mt.NOT_OURS_ID] == 77
+    assert announce.baf_rule(bot, bot.guild, held=77)["move"] == "set"
+
+    said = await announce.set_baf_override(bot, bot.guild, FakeActor(), 77, True, reason="r")
+
+    assert said.ok
+    row, sky = await sky_on(bot, marathon)
+    assert sky["user_id"] == 77 and mt.is_ours(row)
+    assert "Sky" in post.content and "took down" not in post.content
+    await announce.role_rematch(bot, bot.guild)
+    assert (await sky_on(bot, marathon))[1]["user_id"] == 77
+    stranger = await announce.set_baf_override(bot, bot.guild, FakeActor(), 4242, True, reason="r")
+    assert not stranger.ok and stranger.code == "not_a_member"

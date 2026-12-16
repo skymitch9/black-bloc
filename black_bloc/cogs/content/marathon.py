@@ -100,6 +100,7 @@ from ...settings_store import (
     MARATHON_LIVE_POLL_MINUTES_KEY,
     MARATHON_LIVE_TEMPLATE_KEY,
     MARATHON_MATCH_HOSTS_KEY,
+    MARATHON_MEMBER_RULE_MODE_KEY,
     MARATHON_MODE_KEY,
     MARATHON_MOVE_MINUTES_KEY,
     MARATHON_NEXT_ADDED_TEMPLATE_KEY,
@@ -1755,6 +1756,7 @@ class Marathons(commands.Cog):
         self.thread_homes: dict[int, tuple[int, int]] = {}
         self.inbox_failures: set[tuple[int, str]] = set()
         self.feeds_seeded: set[int] = set()
+        self.member_rule_waiting: set[int] = set()
         self.last_tick_ok_at: str | None = None
         self.last_tick_error: str | None = None
 
@@ -1828,6 +1830,7 @@ class Marathons(commands.Cog):
             store.on_change(MARATHON_OPTOUT_ROLE_IDS_KEY, partial(roles_changed, self.bot))
             store.on_change(membership.KEY, partial(roles_changed, self.bot))
             store.on_change(MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY, partial(roles_changed, self.bot))
+            store.on_change(MARATHON_MEMBER_RULE_MODE_KEY, partial(roles_changed, self.bot))
         if not self.bot.db.is_connected:
             return
         self.ticker.start()
@@ -1885,6 +1888,7 @@ class Marathons(commands.Cog):
         ]
 
     async def tick_once(self) -> None:
+        from .marathon_announce import members_loaded
         from .marathon_archive import archive_one
         from .marathon_feeds import tick_feeds
         from .marathon_inbox import follow_inbox_home
@@ -1892,6 +1896,9 @@ class Marathons(commands.Cog):
 
         if not self.bot.db.is_connected:
             return
+        waiting = [one for one in self._guilds() if one.id in self.member_rule_waiting]
+        if waiting:
+            await members_loaded(self.bot, waiting)
         for guild in self._guilds():
             off = mode_of(self.bot, guild.id) == MODE_OFF
             if not off:
@@ -2227,6 +2234,8 @@ class Marathons(commands.Cog):
         )
 
     async def apply(self, guild: Any, marathon: Any, runs: list[Any], now: datetime) -> dict:
+        from .marathon_announce import rule_rematch
+
         db = self.bot.db
         digest = mt.schedule_hash(runs)
         rows = await runs_of(db, marathon["id"])
@@ -2257,7 +2266,7 @@ class Marathons(commands.Cog):
             stale_clock_at=stamp,
         )
         await role_ends.marathon_moved(self.bot, guild, marathon["id"])
-        matched = await self.rematch(guild, marathon)
+        matched = (await rule_rematch(self.bot, guild, [marathon], read=True))["matched"]
         await self.event_follows(
             guild, marathon, await get_marathon(db, guild.id, marathon["id"])
         )

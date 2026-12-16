@@ -1369,6 +1369,7 @@ const SETTING_SPECS = [
   ["marathon_announce_opted_in_said", "text", "**{name}** is back in **{marathon}**'s public posts from the next reminder mark.", "**{name}** is back in **{marathon}**'s public posts from the next reminder mark.", "what staff are told once a person is opted back in to a marathon's public posts. It takes {name} {marathon}"],
   ["marathon_optout_role_ids", "roles", ["900000000000000011"], [], "roles whose holders are NOT BaF in marathons: a member wearing one is never matched as ours — no BaF mark, no staff-thread runner post, never the reason a Hotfix show is tracked, no public post — unless staff count them as BaF anyway on the site. Changed on the website only. none by default"],
   ["marathon_optout_except_role_ids", "roles", [], [], "roles that outrank marathon_optout_role_ids: a member wearing one of these is not left out of BaF by an opt-out role (the member rule still applies). Blank turns the rule off. Changed on the website only. none by default"],
+  ["marathon_member_rule_mode", "enum", "shadow", "shadow", "whether marathons act on the Member rule (role_audit_member_role_ids): on leaves everyone without a Member role, or no longer in the server, out of BaF; test — the default — changes nobody and only lists who would be left out (marathon.would_hold_out in the log); off ignores it. Pings and the role audit are not affected", ["off", "shadow", "on"]],
   ["marathon_not_baf_member_word", "text", "not BaF (no {role} role)", "not BaF (no {role} role)", "what the site's People card and the Members page's Opted out list say about someone a marathon would match who wears none of role_audit_member_role_ids, or who has left the server. It takes {role}, the first of those roles"],
   ["marathon_not_baf_role_word", "text", "not BaF ({role})", "not BaF ({role})", "what the site's People card and the Members page's Opted out list say about someone a marathon would match but who wears one of marathon_optout_role_ids. It takes {role}"],
   ["marathon_baf_override_word", "text", "BaF (staff override)", "BaF (staff override)", "what the site says about someone staff count as BaF on every marathon although they wear one of marathon_optout_role_ids"],
@@ -3191,7 +3192,7 @@ const NINJA_KEYS = ["ninja_mode", "ninja_emoji", "ninja_default_posts", "ninja_d
 CORE_KEYS.push(...NINJA_KEYS);
 CORE_KEYS.push(...VIEW_PAGES.map((page) => `view_${page}_role_ids`));
 const POINTS_WORD_KEYS = ["points_announce_title", "points_announce_entered", "points_announce_left", "points_announce_up", "points_announce_down", "points_board_title", "points_board_post_title", "points_board_xp_title", "points_column_player", "points_column_runs", "points_column_xp", "points_column_points", "points_board_line", "points_board_empty", "points_next_rank_said", "points_next_rank_first_said", "points_next_rank_unranked_said", "points_next_rank_top_said", "points_next_rank_unranked_top_said", "points_submitted_said", "points_no_game_said", "points_too_long_said", "points_no_time_said", "points_bad_time_said", "points_no_proof_said", "points_bad_proof_said", "points_off_said", "points_not_verifier_said", "points_no_verifier_role_words", "points_not_staff_said", "points_own_run_said", "points_no_run_said", "points_wrong_state_said", "points_state_pending", "points_state_approved", "points_state_rejected", "points_state_removed", "points_dm_rejected", "points_dm_removed", "points_dm_reason", "points_dm_no_reason", "points_bounty_line", "points_bounty_multiplier_words", "points_bounty_extra_words", "points_bounty_until_words", "points_bounty_event_words", "points_bounty_none", "points_panel_footer", "points_points_label", "points_xp_label", "points_full_board_label", "points_next_rank_label", "points_submit_label", "points_feed_label", "points_back_label", "points_previous_label", "points_next_label", "points_page_words", "points_bounties_heading", "points_submit_title", "points_game_label", "points_category_label", "points_time_label", "points_proof_label", "points_note_label", "points_time_hint", "points_proof_hint", "points_ticket_subject", "points_ticket_body", "points_close_refused_said", "points_dm_approved", "points_blocked_said", "points_ticket_open_said", "points_run_waiting_said", "points_cannot_open_said"];
-const NOT_A_FEATURE = [];
+const NOT_A_FEATURE = ['marathon_member_rule_mode'];
 const NAMESPACE_OVERRIDE = {
   runs_sources: 'marathon',
   runs_parts: 'marathon',
@@ -10107,8 +10108,16 @@ function marathonIsMember(userId) {
   return Boolean(row && !row.bot && row.role_ids.some((id) => members.includes(id)));
 }
 
+// Who the rule would leave out (membership.roster): nobody while no human wears a Member role.
+function marathonWouldHold(userId) {
+  const members = marathonMemberRoles();
+  const worn = ROSTER.some((row) => !row.bot && row.role_ids.some((id) => members.includes(id)));
+  return members.length > 0 && worn && !marathonIsMember(userId);
+}
+
+// marathon_member_rule_mode: only `on` leaves anybody out; shadow only lists them.
 function marathonLeftByMemberRule(userId) {
-  return marathonMemberRoles().length > 0 && !marathonIsMember(userId);
+  return state.settings.get('marathon_member_rule_mode') === 'on' && marathonWouldHold(userId);
 }
 
 // Iterating lists the people in the server; `has` also answers for someone who has left.
@@ -10130,10 +10139,11 @@ function marathonHeldSaid(userId) {
   return marathonWords('marathon_not_baf_role_word').split('{role}').join(role ? role.name : '');
 }
 
-// cogs/content/marathon_announce.known_ids: who an active marathon's runs name, and who a pairing names.
-function marathonKnownIds() {
+// cogs/content/marathon_announce.known_ids: who a marathon's runs name (active ones unless
+// `everywhere`), and who a pairing names.
+function marathonKnownIds(everywhere = false) {
   const matched = new Set();
-  for (const row of state.marathons.filter((one) => one.active)) {
+  for (const row of state.marathons.filter((one) => everywhere || one.active)) {
     for (const run of marathonRunsOf(row.id)) {
       for (const one of run.people) {
         for (const id of [one.user_id, one.not_ours_id]) if (id && Number(id) > 0) matched.add(String(id));
@@ -10157,10 +10167,10 @@ function marathonMemberRule() {
     matched: matched.has(row.id),
     paired: paired.has(row.id),
     override: kept.has(row.id),
-    left_out: marathonLeftByMemberRule(row.id) && !kept.has(row.id),
+    left_out: marathonWouldHold(row.id) && !kept.has(row.id),
   }));
   people.sort((a, b) => a.member_name.toLowerCase().localeCompare(b.member_name.toLowerCase()) || a.user_id.localeCompare(b.user_id));
-  return { member_role_ids: members, on: members.length > 0, loaded: true, people };
+  return { member_role_ids: members, on: members.length > 0, mode: state.settings.get('marathon_member_rule_mode'), loaded: true, people };
 }
 
 function marathonBafRule({ held = null, userId = null } = {}) {
@@ -10210,7 +10220,7 @@ function marathonRoleRematch(via) {
 }
 
 function settingChanged(key) {
-  if (key === 'marathon_optout_role_ids' || key === 'role_audit_member_role_ids' || key === 'marathon_optout_except_role_ids') marathonRoleRematch('website');
+  if (['marathon_optout_role_ids', 'role_audit_member_role_ids', 'marathon_optout_except_role_ids', 'marathon_member_rule_mode'].includes(key)) marathonRoleRematch('website');
 }
 
 async function marathonOverrideMove(context, on) {
@@ -10219,7 +10229,8 @@ async function marathonOverrideMove(context, on) {
   const reason = String((body && body.reason) || '').trim().slice(0, 300);
   const userId = String(decodeURIComponent(context.params.user_id));
   if (!/^\d+$/.test(userId)) throw new Refused(400, 'bad_request', `**${userId.slice(0, 40)}** is not a number, so nothing was changed.`);
-  if (on && !MEMBERS.some((one) => one.id === userId)) throw new Refused(404, 'not_a_member', `Nobody with the id **${userId}** is in the server, so nothing was changed.`);
+  const { matched, paired } = marathonKnownIds(true);
+  if (on && !MEMBERS.some((one) => one.id === userId) && !matched.has(userId) && !paired.has(userId)) throw new Refused(404, 'not_a_member', `Nobody with the id **${userId}** is in the server, so nothing was changed.`);
   const rows = marathonBafOverrides();
   const was = rows.some((one) => String(one.user_id) === userId);
   if (on && !was && !reason) {

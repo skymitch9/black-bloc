@@ -2007,6 +2007,8 @@ async def test_not_ours_of_reads_the_one_member_key_and_never_the_timed_list(bot
 
     assert await cogmod.not_ours_of(bot, bot.guild) == frozenset()
     await bot.store.set(GUILD, "role_audit_member_role_ids", [6300])
+    assert await cogmod.not_ours_of(bot, bot.guild) == frozenset()
+    await bot.store.set(GUILD, "marathon_member_rule_mode", "on")
     assert await cogmod.not_ours_of(bot, bot.guild) == frozenset({SKY})
     await timed_roles.remove(bot.db, GUILD, 6200)
     assert await cogmod.not_ours_of(bot, bot.guild) == frozenset({SKY})
