@@ -5492,9 +5492,14 @@ async def at_schema_114_with(path, canonical, retired, guild=1):
                 "VALUES (?, ?, ?, 7, '2026-12-01T00:00:00+00:00')",
                 (guild, key, value),
             )
-    await db.conn.execute("UPDATE schema_meta SET value = '114' WHERE key = 'schema_version'")
-    await db.conn.commit()
+    await stamped_114(db)
     await db.close()
+
+
+async def stamped_114(db):
+    await db.conn.execute("UPDATE schema_meta SET value = '114' WHERE key = 'schema_version'")
+    await db.conn.execute("DELETE FROM schema_meta WHERE key = 'member_roles_folded'")
+    await db.conn.commit()
 
 
 async def member_settings(db):
@@ -5515,7 +5520,7 @@ async def member_settings(db):
         (None, None, None),
     ],
 )
-async def test_schema_115_folds_the_marathon_member_key_into_the_one_member_key(
+async def test_schema_115_copies_the_marathon_member_key_into_the_one_member_key(
     tmp_path, canonical, retired, wanted
 ):
     path = tmp_path / "members.sqlite3"
@@ -5525,7 +5530,7 @@ async def test_schema_115_folds_the_marathon_member_key_into_the_one_member_key(
     await again.connect()
     try:
         stored = await member_settings(again)
-        assert RETIRED_MEMBER_KEY not in stored
+        assert stored.get(RETIRED_MEMBER_KEY) == retired
         assert stored.get(MEMBER_KEY) == wanted
         cur = await again.conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'")
         assert (await cur.fetchone())["value"] == "115"
@@ -5542,9 +5547,7 @@ async def test_schema_115_folds_once_and_a_later_member_key_is_never_touched(tmp
         "UPDATE settings SET value = '[]' WHERE key = ?", (MEMBER_KEY,)
     )
     await first.conn.execute(
-        "INSERT INTO settings(guild_id, key, value, updated_by, updated_at) "
-        "VALUES (1, ?, '[99]', 7, '2026-12-17T00:00:00+00:00')",
-        (RETIRED_MEMBER_KEY,),
+        "UPDATE settings SET value = '[99]' WHERE key = ?", (RETIRED_MEMBER_KEY,)
     )
     await first.conn.commit()
     await first.close()
@@ -5569,8 +5572,7 @@ async def test_schema_115_keeps_each_guilds_member_roles_apart(tmp_path):
         "(2, ?, '[21]', 7, 'x'), (2, ?, '[22]', 7, 'x')",
         (MEMBER_KEY, RETIRED_MEMBER_KEY),
     )
-    await db.conn.execute("UPDATE schema_meta SET value = '114' WHERE key = 'schema_version'")
-    await db.conn.commit()
+    await stamped_114(db)
     await db.close()
 
     again = Database(path)
@@ -5580,5 +5582,52 @@ async def test_schema_115_keeps_each_guilds_member_roles_apart(tmp_path):
             "SELECT guild_id, value FROM settings WHERE key = ? ORDER BY guild_id", (MEMBER_KEY,)
         )
         assert [tuple(row) for row in await cur.fetchall()] == [(1, "[11]"), (2, "[21, 22]")]
+        cur = await again.conn.execute(
+            "SELECT guild_id, value FROM settings WHERE key = ? ORDER BY guild_id",
+            (RETIRED_MEMBER_KEY,),
+        )
+        assert [tuple(row) for row in await cur.fetchall()] == [(1, "[11]"), (2, "[22]")]
     finally:
         await again.close()
+
+
+async def test_schema_115_copies_once_even_after_a_rollback_stamps_the_file_114(tmp_path):
+    path = tmp_path / "rollback.sqlite3"
+    await at_schema_114_with(path, None, "[11]")
+    first = Database(path)
+    await first.connect()
+    await first.conn.execute("UPDATE settings SET value = '[12]' WHERE key = ?", (MEMBER_KEY,))
+    await first.conn.execute(
+        "UPDATE settings SET value = '[11, 13]' WHERE key = ?", (RETIRED_MEMBER_KEY,)
+    )
+    await first.conn.execute("UPDATE schema_meta SET value = '114' WHERE key = 'schema_version'")
+    await first.conn.commit()
+    await first.close()
+
+    again = Database(path)
+    await again.connect()
+    try:
+        stored = await member_settings(again)
+        assert stored[MEMBER_KEY] == "[12]" and stored[RETIRED_MEMBER_KEY] == "[11, 13]"
+    finally:
+        await again.close()
+
+
+async def test_the_settings_store_loads_past_the_retired_member_key_and_keeps_it(
+    tmp_path, monkeypatch
+):
+    from black_bloc.config import load_settings
+    from black_bloc.settings_store import SettingsStore
+
+    monkeypatch.delenv("DISCORD_TOKEN", raising=False)
+    path = tmp_path / "load.sqlite3"
+    await at_schema_114_with(path, None, "[11]")
+    db = Database(path)
+    await db.connect()
+    try:
+        store = SettingsStore(db, load_settings(_env_file=None, test_mode=False))
+        await store.load()
+        assert store.get(1, MEMBER_KEY) == [11]
+        assert RETIRED_MEMBER_KEY in await member_settings(db)
+    finally:
+        await db.close()

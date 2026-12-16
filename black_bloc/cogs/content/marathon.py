@@ -23,7 +23,7 @@ from ... import marathon_ping as mp
 from ... import marathon_reminder_posts as mrem
 from ... import marathon_spotlight as ms
 from ... import marathon_stale as stale
-from ... import membership, pings
+from ... import membership, pings, timed_roles
 from ... import shadow as shadow_home
 from ... import spotlight as spot
 from ...actionlog import log_action, send_logs
@@ -612,8 +612,16 @@ async def baf_overrides(db: Any) -> dict[int, Any]:
     return {int(row["user_id"]): row for row in await cur.fetchall()}
 
 
+async def member_rule_timed(bot: Any, guild: Any) -> list[int]:
+    """The timed list the shadow rule reads; never read while the mode is not shadow."""
+    if mann.acting_mode(bot.store, guild.id) != mann.RULE_SHADOW:
+        return []
+    return await timed_roles.role_ids(bot.db, guild.id)
+
+
 async def not_ours_of(bot: Any, guild: Any) -> frozenset[int]:
-    return role_not_ours(guild, bot.store, await baf_overrides(bot.db))
+    timed = await member_rule_timed(bot, guild)
+    return role_not_ours(guild, bot.store, await baf_overrides(bot.db), timed)
 
 
 async def marathon_windows(db: Any, marathon_id: int) -> list[Any]:
@@ -4025,6 +4033,7 @@ __all__ = [
     "NextButton",
     "add_next",
     "baf_overrides",
+    "member_rule_timed",
     "not_ours_of",
     "create_marathon",
     "dismiss_next",

@@ -2137,6 +2137,7 @@ TIMED_ROLES_SINCE = 109
 MEMBER_ROLES_ONE_KEY_SINCE = 115
 MEMBER_ROLES_KEY = "role_audit_member_role_ids"
 MEMBER_ROLES_RETIRED = "marathon_member_role_ids"
+MEMBER_ROLES_FOLDED = "member_roles_folded"
 EVENT_GRANT_INDEXES = (
     "CREATE UNIQUE INDEX IF NOT EXISTS role_grants_one_open_per_event "
     "ON role_grants(guild_id, user_id, role_id, menu_id) "
@@ -2390,8 +2391,13 @@ class Database:
             )
 
     async def _fold_the_member_roles(self, before: int) -> None:
-        """Schema 115: one Member role key; the retired one is folded in and deleted."""
+        """Schema 115: one Member role key; the retired one is copied in and left in place."""
         if before >= MEMBER_ROLES_ONE_KEY_SINCE:
+            return
+        marked = await self.conn.execute(
+            "SELECT 1 FROM schema_meta WHERE key = ?", (MEMBER_ROLES_FOLDED,)
+        )
+        if await marked.fetchone() is not None:
             return
         cur = await self.conn.execute(
             "SELECT guild_id, value, updated_by FROM settings WHERE key = ?",
@@ -2424,7 +2430,10 @@ class Database:
                     folded,
                     MEMBER_ROLES_RETIRED,
                 )
-        await self.conn.execute("DELETE FROM settings WHERE key = ?", (MEMBER_ROLES_RETIRED,))
+        await self.conn.execute(
+            "INSERT OR REPLACE INTO schema_meta(key, value) VALUES (?, ?)",
+            (MEMBER_ROLES_FOLDED, datetime.now(UTC).isoformat()),
+        )
 
     async def _index_event_grants(self) -> None:
         for sql in EVENT_GRANT_INDEXES:

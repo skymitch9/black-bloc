@@ -159,10 +159,10 @@ async def via_by_key(bot: Any, guild: Any, keys: Any) -> dict[str, str]:
 async def audit_rows(bot: Any, guild: Any, limit: int) -> list[dict[str, Any]]:
     cur = await bot.db.conn.execute(
         "SELECT key, value, updated_by, updated_at FROM settings WHERE guild_id = ? "
-        "ORDER BY updated_at DESC, key LIMIT ?",
-        (guild.id, limit),
+        "ORDER BY updated_at DESC, key",
+        (guild.id,),
     )
-    rows = list(await cur.fetchall())
+    rows = [row for row in await cur.fetchall() if row["key"] in KEY_TYPES][:limit]
     marks = await via_by_key(bot, guild, [row["key"] for row in rows])
     return [audit_row(guild, row, marks.get(str(row["key"]))) for row in rows]
 

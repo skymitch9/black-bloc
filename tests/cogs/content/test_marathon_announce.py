@@ -1976,18 +1976,14 @@ async def test_in_shadow_a_new_row_only_when_the_would_be_list_changes(bot, cog)
     assert (await details_of(bot.db, "marathon.would_hold_out"))["members"] == [SKY]
 
 
-async def test_on_holds_back_to_shadow_keeps_them_held_and_off_lets_them_back(bot, cog):
-    marathon, post = await shadow_ready(bot, cog)
+async def test_on_holds_and_back_to_shadow_the_timed_rule_keeps_its_own_hold(bot, cog):
+    marathon, post = await shadow_ready(bot, cog, RUNNER_R)
     await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
-    assert await sky_is_ours(bot, marathon)
+    assert not await sky_is_ours(bot, marathon) and "took down" in post.content
 
     await bot.store.set(GUILD, RULE_MODE_KEY, "on", by=FakeActor.id)
-
-    assert not await sky_is_ours(bot, marathon) and "took down" in post.content
-    assert (await details_of(bot.db, "web.marathon.role_opted_out"))["members"] == [SKY]
     world = the_world(bot)
     rows = len(await kinds(bot.db))
-
     await bot.store.set(GUILD, RULE_MODE_KEY, "shadow", by=FakeActor.id)
 
     assert not await sky_is_ours(bot, marathon) and the_world(bot) == world
@@ -2005,20 +2001,34 @@ async def test_on_holds_back_to_shadow_keeps_them_held_and_off_lets_them_back(bo
     assert (await details_of(bot.db, "web.marathon.role_opted_in"))["members"] == [SKY]
 
 
-async def test_in_shadow_an_override_still_lets_a_frozen_hold_back_and_its_undo_holds_again(
-    bot, cog
-):
+async def test_back_to_shadow_lets_back_someone_only_the_new_rule_held(bot, cog):
     marathon, post = await shadow_ready(bot, cog)
     await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
-    await bot.store.set(GUILD, RULE_MODE_KEY, "on")
-    await bot.store.set(GUILD, RULE_MODE_KEY, "shadow")
-    assert not await sky_is_ours(bot, marathon)
+    assert await sky_is_ours(bot, marathon)
+
+    await bot.store.set(GUILD, RULE_MODE_KEY, "on", by=FakeActor.id)
+
+    assert not await sky_is_ours(bot, marathon) and "took down" in post.content
+    assert (await details_of(bot.db, "web.marathon.role_opted_out"))["members"] == [SKY]
+
+    await bot.store.set(GUILD, RULE_MODE_KEY, "shadow", by=FakeActor.id)
+
+    assert await sky_is_ours(bot, marathon) and "**Super Metroid**" in post.content
+    assert (await details_of(bot.db, "web.marathon.role_opted_in"))["members"] == [SKY]
+
+
+async def test_in_shadow_an_override_lets_a_timed_hold_back_and_clearing_it_holds_again(
+    bot, cog
+):
+    marathon, post = await shadow_ready(bot, cog, RUNNER_R)
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
+    assert not await sky_is_ours(bot, marathon) and "took down" in post.content
 
     await announce.set_baf_override(bot, bot.guild, FakeActor(), SKY, True, reason="r")
     assert await sky_is_ours(bot, marathon) and "**Super Metroid**" in post.content
 
     await announce.set_baf_override(bot, bot.guild, FakeActor(), SKY, False)
-    assert await sky_is_ours(bot, marathon)
+    assert not await sky_is_ours(bot, marathon) and "took down" in post.content
 
 
 async def test_off_ignores_the_rule_and_keeps_an_opt_out_role(bot, cog):
@@ -2056,7 +2066,8 @@ async def test_no_mode_change_brings_back_a_highlight_staff_took_down_by_hand(bo
 
 
 async def test_the_first_boot_in_shadow_keeps_a_hold_the_old_rule_stored(bot, cog):
-    marathon, post = await member_rule_ready(bot, cog)
+    marathon, post = await member_rule_ready(bot, cog, RUNNER_R)
+    await bot.store.set(GUILD, RULE_MODE_KEY, "shadow")
     await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
     assert not await sky_is_ours(bot, marathon) and "took down" in post.content
     await cog.tick_once()
@@ -2074,7 +2085,6 @@ async def test_the_first_boot_in_shadow_keeps_a_hold_the_old_rule_stored(bot, co
     assert "took down" in post.content and the_world(bot) == world
     assert new.count("marathon.fetched") == 1
     assert "marathon.role_opted_in" not in new and "marathon.role_opted_out" not in new
-    assert new.count("marathon.would_hold_out") == 1
     noted = await details_of(bot.db, "marathon.would_hold_out")
     assert noted["members"] == [SKY] and noted["new"] == []
 

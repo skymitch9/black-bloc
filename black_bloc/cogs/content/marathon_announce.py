@@ -13,6 +13,7 @@ import discord
 from ... import marathon as mt
 from ... import marathon_announce as ma
 from ... import membership, optouts
+from ... import spotlight as spot
 from ...actionlog import log_action
 from ...golive import now_iso
 from ...logkinds import VIA_DISCORD, VIA_WEBSITE, kind_via
@@ -67,6 +68,7 @@ from .marathon import (
     cog_of,
     get_marathon,
     list_marathons,
+    member_rule_timed,
     pairings_of,
     run_by_id,
     runs_of,
@@ -558,7 +560,14 @@ async def rule_rematch(
             if not locked:
                 await sync_runs(bot, guild, fresh, actor=actor)
             if moved:
-                await followed(cog, guild, fresh, moved, actor=actor, via=via)
+                try:
+                    await followed(cog, guild, fresh, moved, actor=actor, via=via)
+                except Exception as exc:
+                    log.warning(
+                        "marathon: the rules' follow-up on marathon %s did not finish - %s",
+                        fresh["id"],
+                        spot.reason_of(exc),
+                    )
             if not locked:
                 await cog.sync_board(guild, fresh)
     found["out"] = sorted(went_out)
@@ -646,13 +655,34 @@ async def member_roles_changed(bot: Any, before: Any, after: Any) -> None:
 
 
 async def member_rule_flipped(bot: Any, guild: Any, before: Any, after: Any) -> None:
-    """Put on or took off a Member role; nothing for someone staff count as BaF anyway."""
+    """Their standing under the acting rule flipped; nothing for someone staff count as BaF
+    anyway. In shadow a Member-role move alone only notes the would-be list."""
+    mode = ma.acting_mode(bot.store, guild.id)
     roles = membership.role_ids(bot.store, guild.id)
-    if not roles or membership.is_member(before, roles) == membership.is_member(after, roles):
+    if mode is None or membership.worn(before) == membership.worn(after):
+        return
+    member_moved = membership.is_member(before, roles) != membership.is_member(after, roles)
+    if mode == ma.RULE_SHADOW:
+        timed = await member_rule_timed(bot, guild)
+        if ma.left_by_member_rule(before, roles, timed) == ma.left_by_member_rule(
+            after, roles, timed
+        ):
+            if member_moved:
+                await note_would_hold(bot, guild)
+            return
+    elif not member_moved:
         return
     if int(after.id) in await baf_overrides(bot.db):
+        if mode == ma.RULE_SHADOW and member_moved:
+            await note_would_hold(bot, guild)
         return
     await role_rematch(bot, guild, via=VIA_DISCORD)
+
+
+async def timed_list_changed(bot: Any, guild: Any, *, actor: Any = None, via: str) -> None:
+    """The timed list gained or lost a role; only the shadow rule reads it."""
+    if ma.acting_mode(bot.store, guild.id) == ma.RULE_SHADOW:
+        await role_rematch(bot, guild, actor=actor, via=via)
 
 
 async def member_left(bot: Any, member: Any) -> None:
@@ -660,20 +690,25 @@ async def member_left(bot: Any, member: Any) -> None:
     guild = getattr(member, "guild", None)
     if guild is None or getattr(member, "bot", False) or not bot.db.is_connected:
         return
-    if not membership.is_member(member, membership.role_ids(bot.store, guild.id)):
+    mode = ma.acting_mode(bot.store, guild.id)
+    if mode is None or not membership.is_member(member, membership.role_ids(bot.store, guild.id)):
         return
     if int(member.id) in await baf_overrides(bot.db):
+        return
+    if mode == ma.RULE_SHADOW:
+        await note_would_hold(bot, guild)
         return
     await role_rematch(bot, guild, via=VIA_DISCORD)
 
 
 async def members_loaded(bot: Any, guilds: Any = None) -> None:
-    """At ready, and at the first tick that finds a guild's member list loaded: the Member rule is
-    applied to everyone."""
+    """At ready, and at the first tick that finds a guild's member list loaded: with the mode on
+    the Member rule is applied to everyone; in shadow the would-be list is noted."""
     cog = cog_of(bot)
     waiting = getattr(cog, "member_rule_waiting", set())
     for guild in list(getattr(bot, "guilds", None) or () if guilds is None else guilds):
-        if not membership.role_ids(bot.store, guild.id):
+        mode = ma.acting_mode(bot.store, guild.id)
+        if mode is None:
             waiting.discard(int(guild.id))
             continue
         if not membership.loaded(guild):
@@ -681,7 +716,10 @@ async def members_loaded(bot: Any, guilds: Any = None) -> None:
             continue
         waiting.discard(int(guild.id))
         try:
-            await role_rematch(bot, guild, via=VIA_DISCORD)
+            if mode == ma.RULE_SHADOW:
+                await note_would_hold(bot, guild)
+            else:
+                await role_rematch(bot, guild, via=VIA_DISCORD)
         except Exception as exc:
             log.warning(
                 "marathon member rule: the ready rematch of %s failed - %s: %s",
@@ -966,6 +1004,7 @@ __all__ = [
     "member_roles_changed",
     "members_loaded",
     "member_rule_flipped",
+    "timed_list_changed",
     "member_rule_state",
     "optout_except_state",
     "held_ids",

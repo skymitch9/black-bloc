@@ -96,6 +96,21 @@ async def test_the_audit_resolves_who_changed_it(client, sign_in, web, guild, wf
     assert row["namespace"] == "golive"
 
 
+async def test_the_audit_never_lists_the_retired_marathon_member_key(client, sign_in, web, wf):
+    await web.db.conn.execute(
+        "INSERT INTO settings(guild_id, key, value, updated_by, updated_at) "
+        "VALUES (?, 'marathon_member_role_ids', '[11]', 7, '2999-01-01T00:00:00+00:00')",
+        (wf.GUILD_ID,),
+    )
+    await web.db.conn.commit()
+    sign_in(client)
+    client.put("/api/settings/golive_mode", json={"value": "on"})
+
+    audit = client.get("/api/settings/audit", params={"limit": 1}).json()["audit"]
+
+    assert [row["key"] for row in audit] == ["golive_mode"]
+
+
 def test_a_refused_value_comes_back_as_the_validators_own_sentence(client, sign_in, web, wf):
     sign_in(client)
 
