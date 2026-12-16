@@ -586,8 +586,20 @@ async def rule_rematch(
             actor=actor,
             details={"members": sorted(members), "marathons": found["marathons"], "via": via},
         )
-    await note_would_hold(bot, guild)
+    await noted(bot, guild)
     return found
+
+
+async def noted(bot: Any, guild: Any) -> None:
+    """`note_would_hold`, never in the way of whatever called it."""
+    try:
+        await note_would_hold(bot, guild)
+    except Exception as exc:
+        log.warning(
+            "marathon: the would-hold note for %s did not finish - %s",
+            guild.id,
+            spot.reason_of(exc),
+        )
 
 
 async def note_would_hold(bot: Any, guild: Any) -> None:
@@ -672,13 +684,13 @@ async def member_rule_flipped(bot: Any, guild: Any, before: Any, after: Any) -> 
             after, roles, timed
         ):
             if member_moved:
-                await note_would_hold(bot, guild)
+                await noted(bot, guild)
             return
     elif not member_moved:
         return
     if int(after.id) in await baf_overrides(bot.db):
         if mode == ma.RULE_SHADOW and member_moved:
-            await note_would_hold(bot, guild)
+            await noted(bot, guild)
         return
     await role_rematch(bot, guild, via=VIA_DISCORD)
 
@@ -700,7 +712,7 @@ async def member_left(bot: Any, member: Any) -> None:
     if int(member.id) in await baf_overrides(bot.db):
         return
     if mode == ma.RULE_SHADOW:
-        await note_would_hold(bot, guild)
+        await noted(bot, guild)
         return
     await role_rematch(bot, guild, via=VIA_DISCORD)
 
@@ -721,7 +733,7 @@ async def members_loaded(bot: Any, guilds: Any = None) -> None:
         waiting.discard(int(guild.id))
         try:
             if mode == ma.RULE_SHADOW:
-                await note_would_hold(bot, guild)
+                await noted(bot, guild)
             else:
                 await role_rematch(bot, guild, via=VIA_DISCORD)
         except Exception as exc:
@@ -1013,6 +1025,7 @@ __all__ = [
     "optout_except_state",
     "held_ids",
     "note_would_hold",
+    "noted",
     "role_rematch",
     "roles_changed",
     "rule_rematch",

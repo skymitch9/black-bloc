@@ -4262,6 +4262,7 @@ route('GET', '/api/members/optouts', (context) => {
   const notOurs = marathonNotOurs();
   const stored = marathonHeldIds();
   const shown = new Set([...ROSTER.filter((row) => marathonHeldRole(row.id)).map((row) => row.id), ...known.matched, ...known.paired]);
+  if (marathonMode() !== 'on') for (const id of notOurs) shown.add(id);
   for (const userId of [...shown].filter((id) => ROSTER.some((row) => row.id === id && !row.bot) && notOurs.has(id, stored.has(id))).sort()) {
     const rule = marathonBafRule({ held: userId });
     add(userId, 'marathon_role', rule.said, { rule });

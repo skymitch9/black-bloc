@@ -2674,3 +2674,65 @@ async def test_in_shadow_unpairing_a_held_person_leaves_their_highlight_down_as_
     assert "took down" in post.content
     new = (await kinds(bot.db))[rows:]
     assert not [one for one in new if "role_opted" in one or "highlight_restored" in one]
+
+
+@pytest.fixture
+def note_breaks(monkeypatch):
+    tried = []
+
+    async def broken(bot, guild):
+        tried.append(guild.id)
+        raise RuntimeError("the log went away")
+
+    monkeypatch.setattr(announce, "note_would_hold", broken)
+    return tried
+
+
+async def test_a_read_and_the_next_marathon_go_on_when_the_would_be_note_raises(
+    bot, cog, note_breaks
+):
+    from black_bloc.cogs.content.marathon import create_marathon
+    from tests.cogs.content.test_marathon import tracked
+
+    marathon, post = await shadow_ready(bot, cog, RUNNER_R)
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
+    made = await create_marathon(
+        bot, bot.guild, FakeActor(), name="Second", url="https://gamesdonequick.com/schedule/75"
+    )
+    assert made.ok, made.message
+    other = await tracked(bot, made.value)
+    for one in (marathon, other):
+        await read_due(bot, cog, one)
+    fetched = (await kinds(bot.db)).count("marathon.fetched")
+    note_breaks.clear()
+
+    await cog.tick_once()
+
+    assert note_breaks
+    assert (await kinds(bot.db)).count("marathon.fetched") == fetched + 2
+    for one in (marathon, other):
+        assert (await fresh(bot, one))["last_fetched_at"] == NOW.isoformat()
+    assert not await sky_is_ours(bot, marathon) and "took down" in post.content
+
+
+@pytest.mark.parametrize("site", ["member_role_move", "member_left", "ready"])
+async def test_every_other_would_be_note_is_guarded(bot, cog, note_breaks, site):
+    marathon, _post = await shadow_ready(bot, cog, MEMBER_R)
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
+    note_breaks.clear()
+    bot.guilds = [bot.guild]
+
+    if site == "member_role_move":
+        member, bare = sky_wearing(MEMBER_R), sky_wearing()
+        wear(bot, bare)
+        await cog.on_member_update(member, bare)
+    elif site == "member_left":
+        leaving = sky_wearing(MEMBER_R)
+        leaving.guild = bot.guild
+        wear(bot)
+        await cog.on_member_remove(leaving)
+    else:
+        await announce.members_loaded(bot)
+
+    assert note_breaks == [GUILD]
+    assert await sky_is_ours(bot, marathon)

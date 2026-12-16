@@ -47,6 +47,8 @@ async def marathon_chips(bot: Any, guild: Any) -> list[tuple[int, dict[str, Any]
     matched, paired = await known_ids(bot, guild)
     stored = await held_ids(bot, guild)
     shown = ma.optout_holders(guild, bot.store) | matched | paired
+    if ma.acting_mode(bot.store, guild.id) != ma.RULE_ON:
+        shown |= set(held)
     found = []
     members = {one: guild.get_member(one) for one in shown}
     here = {

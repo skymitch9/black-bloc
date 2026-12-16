@@ -141,6 +141,32 @@ async def test_the_member_rule_lands_on_the_opted_out_list_in_its_own_words(
     assert "51" not in {one["user_id"] for one in found["people"]}
 
 
+async def test_in_shadow_every_timed_rule_hold_is_listed_and_on_lists_only_the_known(
+    client, sign_in, web, cog, wf  # noqa: F811
+):
+    from black_bloc import timed_roles
+
+    await seed(web, wf, client, sign_in)
+    member = WebRole(6500, "Member", position=1)
+    runner = WebRole(6600, "Runner", position=1)
+    web.guild.roles.extend([member, runner])
+    web.guild.chunked = True
+    wf.member(web.guild, 60, name="timedguest").roles[:] = [runner]
+    wf.member(web.guild, 61, name="bareguest").roles[:] = []
+    for one in web.guild.members.values():
+        if one.id not in (60, 61, CREW):
+            one.roles.append(member)
+    await timed_roles.add(web.db, wf.GUILD_ID, 6600, "Runner")
+    await web.store.set(wf.GUILD_ID, "role_audit_member_role_ids", [6500])
+
+    shadow = {one["user_id"] for one in (await roll_up(web, web.guild))["people"]}
+    await web.store.set(wf.GUILD_ID, "marathon_member_rule_mode", "on")
+    on = {one["user_id"] for one in (await roll_up(web, web.guild))["people"]}
+
+    assert "60" in shadow and "61" not in shadow
+    assert "60" not in on and "61" not in on
+
+
 async def test_an_override_saved_before_reasons_reads_no_reason_given(
     client, sign_in, web, cog, wf  # noqa: F811
 ):
