@@ -139,6 +139,10 @@ conductor reports that the owner sets two keys on the site (Member `107374105456
 
 ## Known interactions the build must check and report
 
+- ⚠️ **Superseded 2026-12-16** (branch `member-role-universal`): marathons now read THIS audit's key
+  (`role_audit_member_role_ids`, through `black_bloc/membership.py`) and leave out every non-Member, timed role or
+  not, so an audit removal never changes anyone's BaF standing; `marathon_member_role_ids` is retired (schema 115).
+  The two bullets below about the timed rule are history.
 - **Member rule** ([`member-rule-design.md`](member-rule-design.md)): a non-Member wearing a timed role is *not
   BaF* in marathons; once the audit removes that timed role they wear no timed role and the rule no longer applies
   to them. Report what `not_ours` then says, and whether N removals cause N full rematches
@@ -219,7 +223,7 @@ role waiting for an event — the wait is ENDED instead), `held_elsewhere`. A Me
 
 **Known interactions, checked:**
 
-- **Member rule.** After the audit takes a person's last timed role, `left_by_member_rule` is False for them
+- **Member rule** (⚠️ history — superseded 2026-12-16, see above; `left_by_member_rule` no longer exists). After the audit takes a person's last timed role, `left_by_member_rule` is False for them
   (tested), so `not_ours` no longer lists them: a marathon run that matches them would count them as BaF again
   unless another rule (an opt-out role) still holds. Every role is its own edit, so one `on_member_update` per
   role; the member rule flips only when the LAST timed role goes, so `member_rule_flipped` → one full
