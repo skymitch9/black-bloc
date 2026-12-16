@@ -81,8 +81,9 @@ runs for timed-rule holds). See the report of the review-fix build.
 ## Re-match
 
 All rematches the rules cause go through ONE follow-up, `cogs/content/marathon_announce.rule_rematch`: before/after
-`ours_and_held`, `followed()` on exactly `held ^ now_held` (so a read cannot put back a highlight staff took down by
-hand for someone the rules did not move), the `role_opted_out` / `role_opted_in` row, and, in shadow, the would-hold
+`ours_and_held`, `followed()` on exactly the people a rule moved — newly held who were ours, and let back (so a read
+cannot put back a highlight staff took down by hand for someone the rules did not move, and the first read of a new
+schedule does not log its opt-out holders as opted out), the `role_opted_out` / `role_opted_in` row, and, in shadow, the would-hold
 row. `role_rematch` (every marathon ahead) and a schedule read's `apply()` (one marathon, already locked) both call it.
 
 | Change | What runs |
