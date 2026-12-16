@@ -2000,7 +2000,8 @@ async def test_not_ours_of_reads_the_one_member_key_and_never_the_timed_list(bot
     from black_bloc import timed_roles
 
     sky = SimpleNamespace(id=SKY, bot=False, roles=[SimpleNamespace(id=6200, name="Runner")])
-    bot.guild.members = [sky]
+    keeper = SimpleNamespace(id=4343, bot=False, roles=[SimpleNamespace(id=6300, name="Member")])
+    bot.guild.members = [sky, keeper]
     bot.guild.chunked = True
     await timed_roles.add(bot.db, GUILD, 6200, "Runner")
 

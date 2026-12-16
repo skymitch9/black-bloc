@@ -618,6 +618,7 @@ def staff_crowd():
             member(3, AUNTIES),
             member(4, STAFF, AUNTIES, RUNNER),
             member(5, STAFF, AUNTIES, bot=True),
+            member(6, MEMBER),
         ],
     )
 

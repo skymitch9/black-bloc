@@ -64,3 +64,29 @@ def test_the_roster_tells_off_unknown_member_and_not_a_member_apart():
 def test_the_roster_reads_a_members_map_as_well_as_a_list():
     crowd = SimpleNamespace(id=1, chunked=True, members={1: person(1, MEMBER), 2: person(2)})
     assert membership.roster(crowd, Store([MEMBER])).members == {1}
+
+
+def test_a_member_key_nobody_wears_cannot_tell_and_warns_once(caplog):
+    caplog.set_level("WARNING", logger="black_bloc.membership")
+    membership._unworn.clear()
+    deleted = guild(person(1, 5), person(2), person(3, MEMBER, bot=True))
+
+    for _ in range(3):
+        found = membership.roster(deleted, Store([MEMBER]))
+        assert found.on and found.members is None and found.standing(2) is None
+    assert len([one for one in caplog.records if "nobody" in one.message]) == 1
+
+    assert membership.roster(deleted, Store([12345])).members is None
+    assert len([one for one in caplog.records if "nobody" in one.message]) == 2
+
+
+def test_one_wearer_turns_the_rule_back_on_and_a_later_empty_key_warns_again(caplog):
+    caplog.set_level("WARNING", logger="black_bloc.membership")
+    membership._unworn.clear()
+    empty = guild(person(1), person(2))
+    membership.roster(empty, Store([OTHER]))
+    worn = membership.roster(guild(person(1, OTHER), person(2)), Store([OTHER]))
+
+    assert worn.members == {1} and worn.standing(2) is False
+    membership.roster(empty, Store([OTHER]))
+    assert len([one for one in caplog.records if "nobody" in one.message]) == 2

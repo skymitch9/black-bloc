@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Iterable
 from typing import Any, NamedTuple
 
 from .settings_store import ROLE_AUDIT_MEMBER_ROLES_KEY
 
 KEY = ROLE_AUDIT_MEMBER_ROLES_KEY
+
+log = logging.getLogger(__name__)
+_unworn: dict[int, frozenset[int]] = {}
 
 
 def ids(values: Iterable[Any] | None) -> frozenset[int]:
@@ -88,14 +92,18 @@ def roster(guild: Any, store: Any) -> Roster:
     roles = role_ids(store, guild.id)
     if not roles or not loaded(guild):
         return Roster(roles, None)
-    return Roster(
-        roles,
-        frozenset(
-            int(member.id)
-            for member in everyone(guild)
-            if is_member(member, roles)
-        ),
-    )
+    wearers = [member for member in everyone(guild) if is_member(member, roles)]
+    if not any(not getattr(member, "bot", False) for member in wearers):
+        if _unworn.get(int(guild.id)) != roles:
+            _unworn[int(guild.id)] = roles
+            log.warning(
+                "member rule: nobody in guild %s wears a Member role %s; nobody is left out",
+                guild.id,
+                sorted(roles),
+            )
+        return Roster(roles, None)
+    _unworn.pop(int(guild.id), None)
+    return Roster(roles, frozenset(int(member.id) for member in wearers))
 
 
 __all__ = [

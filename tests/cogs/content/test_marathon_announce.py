@@ -1106,7 +1106,11 @@ class Holder:
         self.roles = [SimpleNamespace(id=one, name="Staff", position=53) for one in role_ids]
 
 
+KEEPER = 4343
+
+
 def wear(bot, *members):
+    members = (*members, Holder(KEEPER, [MEMBER_ROLE], "Keeper"))
     for one in members:
         one.guild = bot.guild
     bot.guild.members = list(members)
@@ -1874,3 +1878,38 @@ def test_a_schedule_change_carries_the_stored_hold_into_the_rematch():
 
     assert merged[0]["user_id"] is None and merged[0][mt.NOT_OURS_ID] == SKY
     assert merged[1]["user_id"] == 8 and mt.NOT_OURS_ID not in merged[1]
+
+
+# --- review fixes (member-role-universal, 2026-12-16) --------------------------------------------
+
+
+def nobody_else(bot, *members):
+    for one in members:
+        one.guild = bot.guild
+    bot.guild.members = list(members)
+    bot.guild.chunked = True
+    bot.guild.get_member = lambda user_id: next(
+        (one for one in members if one.id == int(user_id)), None
+    )
+    bot.get_guild = lambda guild_id: bot.guild
+
+
+@pytest.mark.parametrize("roles", [[MEMBER_ROLE], [999999], [MEMBER_ROLE, 999999]])
+async def test_a_member_key_nobody_wears_takes_nobody_out(bot, cog, roles):
+    marathon, post = await member_rule_ready(bot, cog)
+    nobody_else(bot, sky_wearing(RUNNER_R))
+
+    await bot.store.set(GUILD, MEMBER_KEY, roles)
+    await announce.role_rematch(bot, bot.guild)
+
+    assert await sky_is_ours(bot, marathon) and "took down" not in post.content
+    assert not [one for one in await kinds(bot.db) if "role_opted" in one]
+
+
+async def test_a_member_key_one_person_wears_applies_the_rule(bot, cog):
+    marathon, post = await member_rule_ready(bot, cog)
+    nobody_else(bot, sky_wearing(RUNNER_R), Holder(KEEPER, [MEMBER_ROLE], "Keeper"))
+
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE, 999999])
+
+    assert not await sky_is_ours(bot, marathon) and "took down" in post.content
