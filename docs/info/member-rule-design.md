@@ -105,12 +105,17 @@ BaF and posts went up. Keeping the old rule ACTING has no such gap. Pinned by th
 predicate written out in the test, and every would-be note checked to leave every post, run and marathon untouched);
 the leaking ones were run against `9fff7a97` and fail there.
 
-**Where shadow still differs from `main`** (measured 2026-12-16 by running the same scenarios on a `main` checkout and
-the branch): the staff moves' follow-up (round two) is mode-independent — on `main`, unpairing someone a rule held left
-the highlight *taken down* and logged no `role_opted_*` row; on the branch the highlight is restored
-(`public_highlight_restored`) with a `role_opted_in` row, and the pairing that holds them logs `role_opted_out`. A read
-that finds a rule move follows it (main only re-matched). Boot with a due read, a new run, a Member-role gain and
-loss, a timed-role gain and loss, and a paired leaver gave identical rows, posts and log kinds.
+**Shadow measured against `main` itself** (2026-12-16, a scratch test run unchanged on a `main` checkout and on the
+branch at shadow, comparing every run's people, every post's content / edit count / pin / deletion, and the log kinds
+less `marathon.would_hold_out`): boot with a due read; a new run naming a timed holder; a pairing to a timed holder
+made, removed and made again; a Member role gained and lost; a paired Member who left, then a read; a timed role gained
+and lost; a missed role change then a read (both ways); the first read of a new marathon; an override set and cleared —
+**19 steps, all identical.** That needed one more gate: in shadow `rule_rematch` is main's — a schedule read or a staff
+move (`read` / `locked`) only re-matches (no `followed`, no `role_opted_*` row), and a rule change follows `ours ^
+now_ours` as main's `role_rematch` did. Before that gate the first run showed the branch restoring a highlight on
+unpair and logging `role_opted_*` rows for pairings; that is now `on`/`off` behaviour only, pinned by
+`test_in_shadow_unpairing_a_held_person_leaves_their_highlight_down_as_on_main`. NOT compared: Discord scheduled
+events (the fixture makes none) and anything outside the marathon cog.
 
 **Removing the old code** (`left_by_member_rule`, `member_rule_holders`, `member_rule_timed`, `timed_list_changed`, the
 role_menus hooks, the retired settings row) comes after the owner turns the mode `on` and signs off — a later build.
@@ -130,8 +135,8 @@ read of a new schedule logs its holds once, as `role_opted_out`.
 |---|---|
 | the Member key set or cleared (site or `/settings`) | `store.on_change(membership.KEY)` → `roles_changed` → `role_rematch` |
 | `marathon_member_rule_mode` changed | `store.on_change` → `roles_changed` → `role_rematch` |
-| a schedule read (tick or *Read now*) | `apply` → `rule_rematch(read=True)` — a hold or release found here is followed and logged like any other |
-| pair, unpair, a pairing's Twitch login, mark or unmark a BaF name | `cogs/content/marathon.rematched` → `rule_rematch(locked=True)` |
+| a schedule read (tick or *Read now*) | `apply` → `rule_rematch(read=True)` — `on`/`off`: a hold or release found here is followed and logged like any other; `shadow`: re-match only, as on main |
+| pair, unpair, a pairing's Twitch login, mark or unmark a BaF name | `cogs/content/marathon.rematched` → `rule_rematch(locked=True)` — in `shadow` a re-match only, as on main |
 | a person's roles change | `on_member_update` → `member_roles_changed` → `member_rule_flipped`. `on`: `role_rematch` when their Member standing flipped. `shadow`: `role_rematch` when their TIMED standing flipped (main's test); a Member-role move that leaves it alone only notes the would-be row. Nothing for someone with an override |
 | a Member leaves the server | `on_member_remove` → `member_left`: `on` → `role_rematch`; `shadow` → the would-be row only (not for someone with an override; a non-Member leaving changes nothing) |
 | the bot is ready (boot, deploy, reconnect) | `on_ready` → `members_loaded`: `on` → `role_rematch` for every guild whose key is set and whose member list is loaded — this is what applies the rule on deploy, with the public posts following; `shadow` → the would-be row only. A guild whose list is NOT loaded yet (discord.py can send ready after a chunk timeout) is remembered (`cog.member_rule_waiting`) and the first tick that finds it loaded runs the same `members_loaded` |
@@ -165,6 +170,8 @@ with the operator token.
 - A guild whose `role_audit_member_role_ids` is set but whose `marathon_member_role_ids` was blank had no member rule
   on `main`; in shadow it gets the timed rule. Live, both keys held the same role (measured 2026-12-16), so this does
   not apply there.
+- A guild whose `role_audit_member_role_ids` lists a Member role the old `marathon_member_role_ids` did not: in
+  shadow a timed holder wearing only that role is BaF, where main held them. Live, both keys held the same role.
 - In shadow with the member list not loaded, a stored hold is carried (main would let back anyone not cached). That is
   the one place shadow is deliberately MORE careful than main.
 
