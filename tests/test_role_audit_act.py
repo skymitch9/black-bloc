@@ -351,16 +351,17 @@ async def test_the_go_live_and_birthday_roles_stay_excluded_and_the_marathon_rol
     assert act.RE_APPLIED_KEYS == ("golive_live_role_id", "birthday_role_id")
 
 
-async def test_after_the_audit_takes_the_last_timed_role_the_member_rule_no_longer_names_them(bot):
-    from black_bloc import marathon_announce as ma
+async def test_the_audit_taking_a_timed_role_never_makes_someone_a_member(bot):
+    from black_bloc import membership
 
     one = FakeMember(bot.guild, 1, TIMED, PRONOUN)
     await grants.add_grant(bot.db, GUILD, 1, TIMED, grants.STAFF)
-    assert ma.left_by_member_rule(one, [MEMBER], [TIMED]) is True
+    assert membership.is_member(one, membership.role_ids(bot.store, GUILD)) is False
     run_id = await ran(bot)
     await act.remove_checked(bot, bot.guild, STAFF_ID, run_id, [1])
     assert one.edits == 2
-    assert ma.left_by_member_rule(one, [MEMBER], [TIMED]) is False
+    assert membership.is_member(one, membership.role_ids(bot.store, GUILD)) is False
+    assert membership.role_ids(bot.store, GUILD) == {MEMBER}
 
 
 async def test_a_refusal_of_one_role_keeps_the_record_of_the_role_that_did_come_off(bot):

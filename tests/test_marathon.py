@@ -1065,3 +1065,57 @@ def test_a_baf_name_is_written_as_the_schedule_has_it_never_as_a_mention():
     sly = [{"name": "@everyone [x](https://e.vil)", "part": "runner", "user_id": -1}]
     said = mt.mention_line(sly)
     assert "<@-" not in said and "@everyone" not in said and "](" not in said
+
+
+# --- the Member rule reaches the match as a positive test (member-role-universal, 2026-12-16) ----
+
+
+def member_rule(members, *, loaded=True, held=(), kept=()):
+    from black_bloc import marathon_announce as ma
+    from black_bloc.membership import Roster
+
+    roster = Roster(frozenset({90}), frozenset(members) if loaded else None)
+    return ma.NotOurs(held, kept, roster)
+
+
+def test_a_paired_person_who_has_left_the_server_is_held_out_though_no_set_lists_them():
+    people = [Person("Sky", "SkyRuns", "runner"), Person("Gone", None, "runner")]
+    pairings = [{"marathon_id": None, "runner_name": "gone", "user_id": 77}]
+    rule = member_rule({9})
+
+    found = mt.match_people(people, {"skyruns": 9}, pairings, not_ours=rule)
+
+    assert list(rule) == [] and found[0]["user_id"] == 9
+    assert found[1]["user_id"] is None and found[1][mt.NOT_OURS_ID] == 77
+
+
+def test_a_baf_name_and_an_override_still_count_under_the_member_rule():
+    people = [Person("Crew", None, "runner"), Person("Sky", "SkyRuns", "runner")]
+    rule = member_rule(set(), kept={9})
+
+    named = [{"id": 3, "runner_name": "crew"}]
+    found = mt.match_people(people, {"skyruns": 9}, [], named_baf=named, not_ours=rule)
+
+    assert [one["user_id"] for one in found] == [-3, 9]
+
+
+def test_an_unloaded_member_list_keeps_each_stored_answer_and_takes_nobody_new_out():
+    stored = mt.match_people(
+        [Person("Sky", "SkyRuns", "runner"), Person("Mo", "mo", "runner")],
+        {"skyruns": 9, "mo": 8},
+        [],
+        not_ours=member_rule({8}),
+    )
+    assert [one["user_id"] for one in stored] == [None, 8]
+
+    cold = member_rule({9}, loaded=False)
+    again = mt.match_people(stored, {"skyruns": 9, "mo": 8}, [], not_ours=cold)
+
+    assert again[0]["user_id"] is None and again[0][mt.NOT_OURS_ID] == 9
+    assert again[1]["user_id"] == 8 and mt.NOT_OURS_ID not in again[1]
+
+
+def test_a_plain_set_still_holds_exactly_its_members():
+    sky = [Person("Sky", "SkyRuns", "runner")]
+    found = mt.match_people(sky, {"skyruns": 9}, [], not_ours={"9"})
+    assert found[0][mt.NOT_OURS_ID] == 9

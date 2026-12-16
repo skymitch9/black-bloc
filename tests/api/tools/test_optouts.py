@@ -107,27 +107,64 @@ async def test_staff_overrides_are_their_own_counted_in_list_never_an_opt_out(
 async def test_the_member_rule_lands_on_the_opted_out_list_in_its_own_words(
     client, sign_in, web, cog, wf  # noqa: F811
 ):
-    from black_bloc import timed_roles
-
     await seed(web, wf, client, sign_in)
-    runner, member = WebRole(6400, "Runner", position=2), WebRole(6500, "Member", position=1)
-    web.guild.roles.extend([runner, member])
-    wf.member(web.guild, 50, name="guest").roles.append(runner)
-    wf.member(web.guild, 51, name="regular").roles.extend([runner, member])
-    web.guild.get_member(CREW).roles.append(runner)
-    await timed_roles.add(web.db, wf.GUILD_ID, 6400, "Runner")
+    member = WebRole(6500, "Member", position=1)
+    web.guild.roles.append(member)
+    web.guild.chunked = True
+    guest = wf.member(web.guild, 50, name="guest")
+    guest.roles[:] = []
+    wf.member(web.guild, 51, name="regular").roles.append(member)
+    for one in web.guild.members.values():
+        if one.id not in (50, CREW):
+            one.roles.append(member)
     before = await roll_up(web, web.guild)
     assert "50" not in {one["user_id"] for one in before["people"]}
 
-    await web.store.set(wf.GUILD_ID, "marathon_member_role_ids", [6500])
+    wf.member(web.guild, 52, name="lurker").roles[:] = []
+    await web.db.conn.execute(
+        "INSERT INTO marathon_people(guild_id, marathon_id, runner_name, user_id, added_at) "
+        "VALUES (?, NULL, 'guest', 50, '2026-12-16T00:00:00+00:00')",
+        (wf.GUILD_ID,),
+    )
+    await web.db.conn.commit()
+    await web.store.set(wf.GUILD_ID, "role_audit_member_role_ids", [6500])
+    assert "50" not in {one["user_id"] for one in (await roll_up(web, web.guild))["people"]}
+    await web.store.set(wf.GUILD_ID, "marathon_member_rule_mode", "on")
     found = await roll_up(web, web.guild)
 
+    assert "52" not in {one["user_id"] for one in found["people"]}
     guest, _ = chips_of(found, 50)
     assert guest["marathon_role"]["said"] == "not BaF (no Member role)"
     assert guest["marathon_role"]["rule"]["move"] == "set"
     crew, _ = chips_of(found, CREW)
     assert crew["marathon_role"]["said"] == "not BaF (Staff)"
     assert "51" not in {one["user_id"] for one in found["people"]}
+
+
+async def test_in_shadow_every_timed_rule_hold_is_listed_and_on_lists_only_the_known(
+    client, sign_in, web, cog, wf  # noqa: F811
+):
+    from black_bloc import timed_roles
+
+    await seed(web, wf, client, sign_in)
+    member = WebRole(6500, "Member", position=1)
+    runner = WebRole(6600, "Runner", position=1)
+    web.guild.roles.extend([member, runner])
+    web.guild.chunked = True
+    wf.member(web.guild, 60, name="timedguest").roles[:] = [runner]
+    wf.member(web.guild, 61, name="bareguest").roles[:] = []
+    for one in web.guild.members.values():
+        if one.id not in (60, 61, CREW):
+            one.roles.append(member)
+    await timed_roles.add(web.db, wf.GUILD_ID, 6600, "Runner")
+    await web.store.set(wf.GUILD_ID, "role_audit_member_role_ids", [6500])
+
+    shadow = {one["user_id"] for one in (await roll_up(web, web.guild))["people"]}
+    await web.store.set(wf.GUILD_ID, "marathon_member_rule_mode", "on")
+    on = {one["user_id"] for one in (await roll_up(web, web.guild))["people"]}
+
+    assert "60" in shadow and "61" not in shadow
+    assert "60" not in on and "61" not in on
 
 
 async def test_an_override_saved_before_reasons_reads_no_reason_given(

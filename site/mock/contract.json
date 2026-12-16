@@ -7210,25 +7210,28 @@
       "method": "GET",
       "path": "/api/marathons/member-rule",
       "read_by": [
-        "the conductor, with the operator token: who marathon_member_role_ids leaves out of BaF, read before it is switched on"
+        "the conductor, with the operator token: who a marathon matched or pairs that the Member rule (role_audit_member_role_ids) leaves out of BaF, or would while marathon_member_rule_mode is shadow, and who a staff override keeps in"
       ],
       "shape": "object",
       "keys": [
         "member_role_ids",
         "on",
-        "timed_role_ids",
-        "holders"
+        "mode",
+        "loaded",
+        "people"
       ],
       "rows": {
-        "holders": [
+        "people": [
           "user_id",
           "username",
           "member_name",
-          "timed_roles",
+          "in_server",
           "has_member_role",
-          "has_role_named_member",
+          "matched",
+          "paired",
           "override",
-          "left_out"
+          "left_out",
+          "held_now"
         ]
       }
     },

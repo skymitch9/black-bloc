@@ -134,11 +134,20 @@ Nobody at all ⇒ nothing.
 ⚠️ Role ids cannot be hard-coded defaults for every guild. If the registry has a per-guild seeding pattern the
 build uses it to seed Member / Staff by the conductor's migration note; otherwise the keys ship blank and the
 conductor reports that the owner sets two keys on the site (Member `1073741054563602532`, Staff
-`1335035657730523219` on the live server). The build must NOT reuse `marathon_member_role_ids` /
-`marathon_optout_role_ids` as the audit's keys — different decisions that happen to hold the same roles today.
+`1335035657730523219` on the live server). ~~The build must NOT reuse `marathon_member_role_ids` /
+`marathon_optout_role_ids` as the audit's keys — different decisions that happen to hold the same roles today.~~
+⚠️ **Reversed for the Member half 2026-12-16** (branch `member-role-universal`, owner: *"make it a universal function
+so we only need to update it in one place"*): the Member role is ONE decision now — marathons read
+`role_audit_member_role_ids` through `black_bloc/membership.py` and `marathon_member_role_ids` is retired (schema 115
+copies it in and leaves the row for a rollback). In `marathon_member_rule_mode` = shadow
+(the default) marathons still act on the timed rule, reading the Member roles from this key. The skip roles and `marathon_optout_role_ids` stay two keys.
 
 ## Known interactions the build must check and report
 
+- ⚠️ **Superseded 2026-12-16** (branch `member-role-universal`): marathons now read THIS audit's key
+  (`role_audit_member_role_ids`, through `black_bloc/membership.py`) and leave out every non-Member, timed role or
+  not, so an audit removal never changes anyone's BaF standing; `marathon_member_role_ids` is retired (schema 115).
+  The two bullets below about the timed rule are history.
 - **Member rule** ([`member-rule-design.md`](member-rule-design.md)): a non-Member wearing a timed role is *not
   BaF* in marathons; once the audit removes that timed role they wear no timed role and the rule no longer applies
   to them. Report what `not_ours` then says, and whether N removals cause N full rematches
@@ -219,7 +228,7 @@ role waiting for an event — the wait is ENDED instead), `held_elsewhere`. A Me
 
 **Known interactions, checked:**
 
-- **Member rule.** After the audit takes a person's last timed role, `left_by_member_rule` is False for them
+- **Member rule** (⚠️ history — superseded 2026-12-16, see above; `left_by_member_rule` no longer exists). After the audit takes a person's last timed role, `left_by_member_rule` is False for them
   (tested), so `not_ours` no longer lists them: a marathon run that matches them would count them as BaF again
   unless another rule (an opt-out role) still holds. Every role is its own edit, so one `on_member_update` per
   role; the member rule flips only when the LAST timed role goes, so `member_rule_flipped` → one full
@@ -263,7 +272,8 @@ Off `main` `9bcff356` (part 1 merged). Items A–E above. Code notes: `code-note
 before `_load_cogs` (so before the audit cog's first daily tick); a failure logs and never stops the boot.
 Schema **112** adds `role_audit_seeds(guild_id, seeded_at, copied)`. Every guild with any settings row not yet in
 that table is looked at once: `role_audit_skip_role_ids` ← `marathon_optout_role_ids`, then
-`role_audit_member_role_ids` ← `marathon_member_role_ids`, each only when the audit key was never stored and the
+`role_audit_member_role_ids` ← `marathon_member_role_ids` (⚠️ this pair was removed 2026-12-16 with the retired key),
+each only when the audit key was never stored and the
 marathon value is non-blank; the guild is marked whatever was copied, and one `settings.migrated` row
 (`build: role-audit-seed`) names what was copied. Live, the next boot should copy Member and Staff (NOT verified:
 the live settings were not read).

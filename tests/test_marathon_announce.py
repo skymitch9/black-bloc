@@ -497,7 +497,7 @@ class Roles:
         self.ids = ids
 
     def get(self, guild_id, key):
-        if key == "marathon_optout_except_role_ids":
+        if key in ("marathon_optout_except_role_ids", "role_audit_member_role_ids"):
             return []
         assert key == "marathon_optout_role_ids"
         return self.ids
@@ -519,27 +519,30 @@ def test_the_role_a_holder_is_named_by_is_the_highest_listed_one_they_wear():
     assert ma.held_role(member(1, 70), {50}) is None
 
 
-# --- the member rule (member-rule, 2026-11-24) --------------------------------------------------
+# --- the Member rule (member-role-universal, 2026-12-16) ---------------------------------------
 
 RUNNER = 80
 MEMBER = 90
+LEFT = 7
 
 
 class Keys:
-    def __init__(self, optout=(), members=(), excepted=()):
+    def __init__(self, optout=(), members=(), excepted=(), mode="on"):
         self.values = {
             "marathon_optout_role_ids": list(optout),
-            "marathon_member_role_ids": list(members),
+            "role_audit_member_role_ids": list(members),
             "marathon_optout_except_role_ids": list(excepted),
+            "marathon_member_rule_mode": mode,
         }
 
     def get(self, guild_id, key):
         return self.values[key]
 
 
-def timed_crowd():
+def member_crowd(chunked=True):
     return SimpleNamespace(
         id=1,
+        chunked=chunked,
         members=[
             member(1, RUNNER),
             member(2, RUNNER, MEMBER),
@@ -551,43 +554,53 @@ def timed_crowd():
     )
 
 
-def test_a_blank_member_key_or_no_timed_list_leaves_not_ours_as_it_was():
-    guild = timed_crowd()
-    before = ma.not_ours(guild, Keys([50]), ())
+def test_a_blank_member_key_turns_the_rule_off_and_never_leaves_out_everyone():
+    found = ma.not_ours(member_crowd(), Keys([50]), ())
 
-    assert before == frozenset({5})
-    assert ma.not_ours(guild, Keys([50]), (), [RUNNER]) == before
-    assert ma.not_ours(guild, Keys([50], [MEMBER]), ()) == before
-    assert ma.not_ours(guild, Keys([50], [MEMBER]), (), []) == before
+    assert found == frozenset({5})
+    assert not found.holds(1) and not found.holds(4) and not found.holds(LEFT)
 
 
-def test_a_timed_holder_without_a_member_role_is_not_ours_and_nobody_else_is_touched():
-    guild = timed_crowd()
+def test_everyone_in_the_server_without_a_member_role_is_not_ours_timed_role_or_not():
+    found = ma.not_ours(member_crowd(), Keys([], [MEMBER]), ())
 
-    assert ma.not_ours(guild, Keys([], [MEMBER]), (), [RUNNER]) == frozenset({1, 5})
-    assert ma.not_ours(guild, Keys([50], [MEMBER]), (), [RUNNER]) == frozenset({1, 5})
-    assert ma.not_ours(guild, Keys([], [MEMBER, 50]), (), [RUNNER]) == frozenset({1})
-
-
-def test_an_override_wins_over_the_member_rule():
-    assert ma.not_ours(timed_crowd(), Keys([], [MEMBER]), {1}, [RUNNER]) == frozenset({5})
+    assert found == frozenset({1, 4, 5})
+    assert not found.holds(2) and not found.holds(3)
+    assert ma.not_ours(member_crowd(), Keys([50], [MEMBER]), ()) == frozenset({1, 4, 5})
+    assert ma.not_ours(member_crowd(), Keys([], [MEMBER, 50]), ()) == frozenset({1, 4})
 
 
-def test_left_by_member_rule_needs_both_lists_a_timed_role_and_no_member_role():
-    assert ma.left_by_member_rule(member(1, RUNNER), [MEMBER], [RUNNER])
-    assert not ma.left_by_member_rule(member(1, RUNNER, MEMBER), [MEMBER], [RUNNER])
-    assert not ma.left_by_member_rule(member(1, 70), [MEMBER], [RUNNER])
-    assert not ma.left_by_member_rule(member(1, RUNNER), [], [RUNNER])
-    assert not ma.left_by_member_rule(member(1, RUNNER), [MEMBER], [])
-    assert not ma.left_by_member_rule(member(1, RUNNER, bot=True), [MEMBER], [RUNNER])
-    assert ma.member_rule_holders(timed_crowd(), [MEMBER], [RUNNER]) == {1, 5}
+def test_someone_who_has_left_a_loaded_server_is_not_ours_though_never_listed():
+    found = ma.not_ours(member_crowd(), Keys([], [MEMBER]), ())
+
+    assert LEFT not in set(found)
+    assert found.holds(LEFT) and LEFT not in found
 
 
-def test_the_member_roles_keep_their_order_and_drop_junk():
-    guild = SimpleNamespace(id=1)
+def test_an_unloaded_member_list_removes_nobody_and_keeps_each_stored_answer():
+    found = ma.not_ours(member_crowd(chunked=False), Keys([], [MEMBER]), ())
 
-    assert ma.member_roles(guild, Keys([], ["92", 91, 92, "x"])) == [92, 91]
-    assert ma.member_roles(guild, Keys([], [])) == []
+    assert found == frozenset()
+    for user_id in (1, 4, LEFT):
+        assert not found.holds(user_id) and found.holds(user_id, was_held=True)
+    assert not found.holds(2, was_held=False)
+    unavailable = member_crowd()
+    unavailable.unavailable = True
+    assert ma.not_ours(unavailable, Keys([], [MEMBER]), ()).holds(LEFT) is False
+
+
+def test_an_override_wins_over_the_member_rule_even_for_someone_who_left():
+    found = ma.not_ours(member_crowd(), Keys([], [MEMBER]), {1, LEFT})
+
+    assert found == frozenset({4, 5})
+    assert not found.holds(1) and not found.holds(LEFT) and not found.holds(1, was_held=True)
+
+
+def test_the_opt_out_role_still_leaves_out_a_member():
+    found = ma.not_ours(member_crowd(), Keys([MEMBER], [MEMBER]), ())
+
+    assert found == frozenset({1, 2, 3, 4, 5})
+    assert found.holds(2) and found.holds(3)
 
 
 # --- the opt-out roles give way to a higher role (optout-except, 2026-12-03) ---------------------
@@ -599,12 +612,14 @@ AUNTIES = 54
 def staff_crowd():
     return SimpleNamespace(
         id=1,
+        chunked=True,
         members=[
             member(1, STAFF),
             member(2, STAFF, AUNTIES),
             member(3, AUNTIES),
             member(4, STAFF, AUNTIES, RUNNER),
             member(5, STAFF, AUNTIES, bot=True),
+            member(6, MEMBER),
         ],
     )
 
@@ -620,11 +635,11 @@ def test_a_wearer_of_an_except_role_is_not_left_out_by_the_opt_out_roles():
     assert ma.optout_holders(staff_crowd(), Keys([STAFF], [], [str(AUNTIES)])) == {1}
 
 
-def test_the_member_rule_still_leaves_out_an_excused_timed_holder_without_a_member_role():
+def test_the_member_rule_still_leaves_out_an_excused_holder_without_a_member_role():
     keys = Keys([STAFF], [MEMBER], [AUNTIES])
 
-    assert ma.not_ours(staff_crowd(), keys, (), [RUNNER]) == frozenset({1, 4})
-    assert ma.not_ours(staff_crowd(), keys, {4}, [RUNNER]) == frozenset({1})
+    assert ma.not_ours(staff_crowd(), keys, ()) == frozenset({1, 2, 3, 4})
+    assert ma.not_ours(staff_crowd(), keys, {4}) == frozenset({1, 2, 3})
 
 
 def test_left_by_optout_and_the_role_it_is_named_by_follow_the_except_roles():
@@ -778,3 +793,53 @@ def test_a_baf_name_is_announced_by_the_defaults_always_plain_and_carries_no_mov
         "Sky: not announced — runners are off"
     ]
     assert ma.state_lines(row, ma.Policy(), STATE_WORDS, only=-4) == []
+
+
+def test_in_shadow_the_timed_rule_acts_and_the_opt_out_role_with_it():
+    found = ma.not_ours(member_crowd(), Keys([50], [MEMBER], mode="shadow"), {4}, [RUNNER])
+
+    assert found == frozenset({1, 5})
+    assert found.holds(1) and found.holds(5)
+    assert not found.holds(4, was_held=True) and not found.holds(3, was_held=True)
+    assert not found.holds(LEFT, was_held=True) and not found.holds(LEFT)
+
+
+def test_in_shadow_with_no_timed_list_only_the_opt_out_role_acts():
+    found = ma.not_ours(member_crowd(), Keys([50], [MEMBER], mode="shadow"), ())
+
+    assert found == frozenset({5})
+    assert not found.holds(1, was_held=True) and not found.holds(4)
+
+
+def test_in_shadow_an_unloaded_member_list_keeps_each_stored_answer():
+    found = ma.not_ours(
+        member_crowd(chunked=False), Keys([], [MEMBER], mode="shadow"), (), [RUNNER]
+    )
+
+    assert found == frozenset({1, 5})
+    assert found.holds(LEFT, was_held=True) and not found.holds(LEFT)
+    assert found.holds(3, was_held=True) and not found.holds(4)
+
+
+def test_the_timed_list_is_read_by_no_mode_but_shadow():
+    for mode in ("on", "off"):
+        keys = Keys([], [MEMBER], mode=mode)
+        on = ma.not_ours(member_crowd(), keys, (), [RUNNER])
+        assert on == ma.not_ours(member_crowd(), keys, ())
+
+
+def test_left_by_member_rule_needs_both_lists_a_timed_role_and_no_member_role():
+    assert ma.left_by_member_rule(member(1, RUNNER), [MEMBER], [RUNNER])
+    assert not ma.left_by_member_rule(member(1, RUNNER, MEMBER), [MEMBER], [RUNNER])
+    assert not ma.left_by_member_rule(member(1, 70), [MEMBER], [RUNNER])
+    assert not ma.left_by_member_rule(member(1, RUNNER), [], [RUNNER])
+    assert not ma.left_by_member_rule(member(1, RUNNER), [MEMBER], [])
+    assert not ma.left_by_member_rule(member(1, RUNNER, bot=True), [MEMBER], [RUNNER])
+    assert ma.member_rule_holders(member_crowd(), [MEMBER], [RUNNER]) == {1, 5}
+
+
+def test_off_lets_every_member_rule_hold_go():
+    found = ma.not_ours(member_crowd(), Keys([], [MEMBER], mode="off"), ())
+
+    assert found == frozenset()
+    assert not found.holds(1, was_held=True) and not found.holds(LEFT, was_held=True)

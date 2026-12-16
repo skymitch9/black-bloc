@@ -3176,10 +3176,12 @@ async def test_every_word_of_the_staff_control_is_a_rolemenu_key_with_its_own_pl
         coerce_value(settings_store.ROLEMENU_PUSH_BACK_REFUSED_KEY, "{role} ends {when}")
 
 
-def test_the_member_rule_keys_are_a_blank_roles_list_and_a_word_with_a_role():
-    assert settings_store.KEY_TYPES["marathon_member_role_ids"] == "roles"
-    assert settings_store.MARATHON_SETTINGS["marathon_member_role_ids"][1] == []
-    assert "marathon_member_role_ids" not in settings_store.SITE_ONLY_KEYS
+def test_the_member_roles_live_in_one_key_and_the_marathon_one_is_retired():
+    assert settings_store.KEY_TYPES["role_audit_member_role_ids"] == "roles"
+    assert settings_store.ROLE_AUDIT_SETTINGS["role_audit_member_role_ids"][1] == []
+    assert "role_audit_member_role_ids" not in settings_store.SITE_ONLY_KEYS
+    assert "marathon_member_role_ids" not in settings_store.KEY_TYPES
+    assert not hasattr(settings_store, "MARATHON_MEMBER_ROLE_IDS_KEY")
     default, takes, _help = settings_store.MARATHON_WORDS["marathon_not_baf_member_word"]
     assert default == "not BaF (no {role} role)" and takes == ("role",)
 

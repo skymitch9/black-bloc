@@ -7,13 +7,13 @@ from typing import Any
 
 from discord.utils import escape_markdown
 
+from . import membership
 from . import role_audit as ra
 from . import role_audit_act as act
 from .settings_store import (
     DEFAULT_TIMEZONE_KEY,
     ROLE_AUDIT_DM_KEY,
     ROLE_AUDIT_HOUR_KEY,
-    ROLE_AUDIT_MEMBER_ROLES_KEY,
     ROLE_AUDIT_SKIP_ROLES_KEY,
     ROLE_AUDIT_STALE_KEY,
 )
@@ -27,7 +27,7 @@ def refusal(bot: Any, guild: Any) -> str | None:
     """Off, or no member role: there are no rules to post, and the audit says why."""
     if act.mode_of(bot, guild.id) != act.ON:
         return act.OFF
-    if not ra.ids(bot.store.get(guild.id, ROLE_AUDIT_MEMBER_ROLES_KEY)):
+    if not membership.role_ids(bot.store, guild.id):
         return ra.NO_MEMBER_ROLE
     return None
 
@@ -47,7 +47,7 @@ def names(guild: Any, role_ids: Iterable[Any], shown: int = NAMES_SHOWN) -> str:
 
 
 def member_rule(bot: Any, guild: Any, shown: int = NAMES_SHOWN) -> str:
-    roles = names(guild, bot.store.get(guild.id, ROLE_AUDIT_MEMBER_ROLES_KEY), shown)
+    roles = names(guild, membership.role_ids(bot.store, guild.id), shown)
     return (
         f"The audit looks at everyone who does not wear {roles}, bots excepted, and lists the "
         "roles they wear."

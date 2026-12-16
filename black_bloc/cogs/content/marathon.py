@@ -23,7 +23,7 @@ from ... import marathon_ping as mp
 from ... import marathon_reminder_posts as mrem
 from ... import marathon_spotlight as ms
 from ... import marathon_stale as stale
-from ... import pings, timed_roles
+from ... import membership, pings, timed_roles
 from ... import shadow as shadow_home
 from ... import spotlight as spot
 from ...actionlog import log_action, send_logs
@@ -100,7 +100,7 @@ from ...settings_store import (
     MARATHON_LIVE_POLL_MINUTES_KEY,
     MARATHON_LIVE_TEMPLATE_KEY,
     MARATHON_MATCH_HOSTS_KEY,
-    MARATHON_MEMBER_ROLE_IDS_KEY,
+    MARATHON_MEMBER_RULE_MODE_KEY,
     MARATHON_MODE_KEY,
     MARATHON_MOVE_MINUTES_KEY,
     MARATHON_NEXT_ADDED_TEMPLATE_KEY,
@@ -613,8 +613,8 @@ async def baf_overrides(db: Any) -> dict[int, Any]:
 
 
 async def member_rule_timed(bot: Any, guild: Any) -> list[int]:
-    """The timed list the member rule reads; never read while marathon_member_role_ids is blank."""
-    if not mann.member_roles(guild, bot.store):
+    """The timed list the shadow rule reads; never read while the mode is not shadow."""
+    if mann.acting_mode(bot.store, guild.id) != mann.RULE_SHADOW:
         return []
     return await timed_roles.role_ids(bot.db, guild.id)
 
@@ -1074,9 +1074,7 @@ async def pair_runner(
             actor_id(actor),
             twitch_login,
         )
-        await cog.rematch(guild, marathon)
-        await sync_runs(bot, guild, marathon, actor=actor)
-        await cog.sync_board(guild, await get_marathon(bot.db, guild.id, marathon["id"]))
+        await rematched(bot, guild, marathon, actor, via=via)
     await log_action(
         bot,
         guild,
@@ -1107,9 +1105,7 @@ async def unpair_runner(
     cog = cog_of(bot)
     async with cog.lock(marathon["id"]):
         await delete_pairing(bot.db, pairing["id"])
-        await cog.rematch(guild, marathon)
-        await sync_runs(bot, guild, marathon, actor=actor)
-        await cog.sync_board(guild, await get_marathon(bot.db, guild.id, marathon["id"]))
+        await rematched(bot, guild, marathon, actor, via=via)
     await log_action(
         bot,
         guild,
@@ -1130,9 +1126,14 @@ async def unpair_runner(
     return Outcome(True, said)
 
 
-async def rematched(bot: Any, guild: Any, marathon: Any, actor: Any) -> None:
+async def rematched(
+    bot: Any, guild: Any, marathon: Any, actor: Any, *, via: str = VIA_DISCORD
+) -> None:
+    """A staff move re-matched one marathon, already locked; the rules' follow-up runs too."""
+    from .marathon_announce import rule_rematch
+
     cog = cog_of(bot)
-    await cog.rematch(guild, marathon)
+    await rule_rematch(bot, guild, [marathon], actor=actor, via=via, locked=True)
     await sync_runs(bot, guild, marathon, actor=actor)
     await cog.sync_board(guild, await get_marathon(bot.db, guild.id, marathon["id"]))
 
@@ -1162,13 +1163,13 @@ async def set_pairing_login(
     cog = cog_of(bot)
     async with cog.lock(marathon["id"]):
         await set_pairing_login_row(bot.db, pairing["id"], login)
-        await rematched(bot, guild, marathon, actor)
+        await rematched(bot, guild, marathon, actor, via=via)
     if pairing["marathon_id"] is None:
         for other in await list_marathons(bot.db, guild.id):
             if int(other["id"]) == int(marathon["id"]) or not other["active"]:
                 continue
             async with cog.lock(other["id"]):
-                await rematched(bot, guild, other, actor)
+                await rematched(bot, guild, other, actor, via=via)
     await log_action(
         bot,
         guild,
@@ -1764,6 +1765,7 @@ class Marathons(commands.Cog):
         self.thread_homes: dict[int, tuple[int, int]] = {}
         self.inbox_failures: set[tuple[int, str]] = set()
         self.feeds_seeded: set[int] = set()
+        self.member_rule_waiting: set[int] = set()
         self.last_tick_ok_at: str | None = None
         self.last_tick_error: str | None = None
 
@@ -1835,8 +1837,9 @@ class Marathons(commands.Cog):
         store = getattr(self.bot, "store", None)
         if store is not None:
             store.on_change(MARATHON_OPTOUT_ROLE_IDS_KEY, partial(roles_changed, self.bot))
-            store.on_change(MARATHON_MEMBER_ROLE_IDS_KEY, partial(roles_changed, self.bot))
+            store.on_change(membership.KEY, partial(roles_changed, self.bot))
             store.on_change(MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY, partial(roles_changed, self.bot))
+            store.on_change(MARATHON_MEMBER_RULE_MODE_KEY, partial(roles_changed, self.bot))
         if not self.bot.db.is_connected:
             return
         self.ticker.start()
@@ -1850,12 +1853,21 @@ class Marathons(commands.Cog):
         if not self.bot.db.is_connected:
             return
         await self._reconciler.run(self.tick_once, skip_if_recent=True)
+        from .marathon_announce import members_loaded
+
+        await members_loaded(self.bot)
 
     @commands.Cog.listener()
     async def on_member_update(self, before: Any, after: Any) -> None:
         from .marathon_announce import member_roles_changed
 
         await member_roles_changed(self.bot, before, after)
+
+    @commands.Cog.listener()
+    async def on_member_remove(self, member: Any) -> None:
+        from .marathon_announce import member_left
+
+        await member_left(self.bot, member)
 
     # --- the minute tick --------------------------------------------------------------------
 
@@ -1885,6 +1897,7 @@ class Marathons(commands.Cog):
         ]
 
     async def tick_once(self) -> None:
+        from .marathon_announce import members_loaded
         from .marathon_archive import archive_one
         from .marathon_feeds import tick_feeds
         from .marathon_inbox import follow_inbox_home
@@ -1892,6 +1905,9 @@ class Marathons(commands.Cog):
 
         if not self.bot.db.is_connected:
             return
+        waiting = [one for one in self._guilds() if one.id in self.member_rule_waiting]
+        if waiting:
+            await members_loaded(self.bot, waiting)
         for guild in self._guilds():
             off = mode_of(self.bot, guild.id) == MODE_OFF
             if not off:
@@ -2227,6 +2243,8 @@ class Marathons(commands.Cog):
         )
 
     async def apply(self, guild: Any, marathon: Any, runs: list[Any], now: datetime) -> dict:
+        from .marathon_announce import rule_rematch
+
         db = self.bot.db
         digest = mt.schedule_hash(runs)
         rows = await runs_of(db, marathon["id"])
@@ -2257,7 +2275,7 @@ class Marathons(commands.Cog):
             stale_clock_at=stamp,
         )
         await role_ends.marathon_moved(self.bot, guild, marathon["id"])
-        matched = await self.rematch(guild, marathon)
+        matched = (await rule_rematch(self.bot, guild, [marathon], read=True))["matched"]
         await self.event_follows(
             guild, marathon, await get_marathon(db, guild.id, marathon["id"])
         )
@@ -3986,13 +4004,19 @@ def _merged_people(row: Any, run: Any) -> list[dict[str, Any]]:
     """The fresh names with yesterday's matches kept, so rematch can say who is NEWLY ours."""
     before = {(one.get("name"), one.get("part")): one for one in mt.people_of(row)}
     kept = [
-        one | {"user_id": before.get((one["name"], one["part"]), {}).get("user_id")}
-        for one in _raw_people(run)
+        one | carried(before.get((one["name"], one["part"]), {})) for one in _raw_people(run)
     ]
     for one in kept:
         if before.get((one["name"], one["part"]), {}).get("counts") is False:
             one["counts"] = False
     return kept
+
+
+def carried(prior: dict[str, Any]) -> dict[str, Any]:
+    found = {"user_id": prior.get("user_id")}
+    if prior.get(mt.NOT_OURS_ID):
+        found[mt.NOT_OURS_ID] = prior[mt.NOT_OURS_ID]
+    return found
 
 
 def _runners_text(run: Any) -> str:

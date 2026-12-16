@@ -444,9 +444,9 @@ def match_people(
 ) -> list[dict[str, Any]]:
     """Staff pairings first, then the member's Twitch link, then — only for a name the schedule
     gave no link for — a member whose Discord username is exactly that name, and last a name
-    staff count as BaF with no member (`named_baf`). A member in `not_ours` is left unmatched
+    staff count as BaF with no member (`named_baf`). A member `not_ours` holds is left unmatched
     and carries why."""
-    excluded = {int(one) for one in not_ours or ()}
+    holds = left_out_by(not_ours)
     generic = {
         runner_key(_cell(row, "runner_name")): generic_id(_cell(row, "id"))
         for row in named_baf or ()
@@ -482,7 +482,7 @@ def match_people(
             if user_id is None:
                 user_id = generic.get(key)
         member = user_id is not None and not is_generic(user_id)
-        held = user_id if member and int(user_id) in excluded else None
+        held = user_id if member and holds(user_id, was_held(person, user_id)) else None
         if held is not None:
             user_id = None
         one = {"name": name, "login": login, "part": part, "user_id": user_id}
@@ -501,6 +501,22 @@ def match_people(
             one["counts"] = False
         found.append(one)
     return found
+
+
+def left_out_by(not_ours: Any) -> Any:
+    """`(user_id, was_held) -> bool`: a rule's own answer, else plain membership of the set."""
+    holds = getattr(not_ours, "holds", None)
+    if callable(holds):
+        return holds
+    excluded = {int(one) for one in not_ours or ()}
+    return lambda user_id, was_held=False: int(user_id) in excluded
+
+
+def was_held(person: Any, user_id: Any) -> bool:
+    try:
+        return int(_person(person, NOT_OURS_ID) or 0) == int(user_id)
+    except (TypeError, ValueError):
+        return False
 
 
 def _person(person: Any, key: str) -> Any:

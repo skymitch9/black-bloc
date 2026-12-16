@@ -1994,20 +1994,31 @@ async def test_archiving_or_removing_the_marathon_leaves_its_menu_on_the_last_da
     assert "left the marathon list" in notice.content
 
 
-async def test_not_ours_of_reads_the_timed_list_only_while_the_member_key_is_set(bot, cog):
+async def test_not_ours_of_reads_the_timed_list_only_in_shadow_with_the_member_key_set(bot, cog):
     from types import SimpleNamespace
 
     from black_bloc import timed_roles
 
     sky = SimpleNamespace(id=SKY, bot=False, roles=[SimpleNamespace(id=6200, name="Runner")])
-    bot.guild.members = [sky]
+    guest = SimpleNamespace(id=77, bot=False, roles=[])
+    keeper = SimpleNamespace(id=4343, bot=False, roles=[SimpleNamespace(id=6300, name="Member")])
+    bot.guild.members = [sky, guest, keeper]
+    bot.guild.chunked = True
     await timed_roles.add(bot.db, GUILD, 6200, "Runner")
 
     assert await cogmod.member_rule_timed(bot, bot.guild) == []
     assert await cogmod.not_ours_of(bot, bot.guild) == frozenset()
-    await bot.store.set(GUILD, "marathon_member_role_ids", [6300])
+    await bot.store.set(GUILD, "role_audit_member_role_ids", [6300])
     assert await cogmod.member_rule_timed(bot, bot.guild) == [6200]
     assert await cogmod.not_ours_of(bot, bot.guild) == frozenset({SKY})
+    await bot.store.set(GUILD, "marathon_member_rule_mode", "on")
+    assert await cogmod.member_rule_timed(bot, bot.guild) == []
+    assert await cogmod.not_ours_of(bot, bot.guild) == frozenset({SKY, 77})
+    await bot.store.set(GUILD, "marathon_member_rule_mode", "off")
+    assert await cogmod.not_ours_of(bot, bot.guild) == frozenset()
+    await bot.store.set(GUILD, "marathon_member_rule_mode", "shadow")
+    await timed_roles.remove(bot.db, GUILD, 6200)
+    assert await cogmod.not_ours_of(bot, bot.guild) == frozenset()
 
 
 async def test_a_baf_name_is_stored_once_by_its_folded_name_and_keeps_its_id_for_life(db):

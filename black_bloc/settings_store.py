@@ -7922,8 +7922,9 @@ MARATHON_PEOPLE_BUTTON_UNLINK_KEY = "marathon_people_button_unlink"
 MARATHON_PEOPLE_BUTTON_LINK_NEAR_KEY = "marathon_people_button_link_near"
 MARATHON_OPTOUT_ROLE_IDS_KEY = "marathon_optout_role_ids"
 MARATHON_NOT_BAF_ROLE_WORD_KEY = "marathon_not_baf_role_word"
-MARATHON_MEMBER_ROLE_IDS_KEY = "marathon_member_role_ids"
 MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY = "marathon_optout_except_role_ids"
+MARATHON_MEMBER_RULE_MODES = ("off", "shadow", "on")
+MARATHON_MEMBER_RULE_MODE_KEY = "marathon_member_rule_mode"
 MARATHON_NOT_BAF_MEMBER_WORD_KEY = "marathon_not_baf_member_word"
 MARATHON_BAF_OVERRIDE_WORD_KEY = "marathon_baf_override_word"
 MARATHON_POSTS_OPTED_OUT_WORD_KEY = "marathon_posts_opted_out_word"
@@ -8223,20 +8224,21 @@ MARATHON_SETTINGS: dict[str, tuple[str, Any, str]] = {
         "tracked, no public post — unless staff count them as BaF anyway on the site. Changed "
         "on the website only. none by default",
     ),
-    MARATHON_MEMBER_ROLE_IDS_KEY: (
-        "roles",
-        [],
-        "roles a member must wear to be BaF in marathons while they wear a timed role (the role "
-        "menu's timed list): a timed-role holder wearing none of these is never matched as ours "
-        "unless staff count them as BaF anyway. Someone with no timed role is not affected. "
-        "Blank turns the rule off. none by default",
-    ),
     MARATHON_OPTOUT_EXCEPT_ROLE_IDS_KEY: (
         "roles",
         [],
         "roles that outrank marathon_optout_role_ids: a member wearing one of these is not left "
         "out of BaF by an opt-out role (the member rule still applies). Blank turns the rule "
         "off. Changed on the website only. none by default",
+    ),
+    MARATHON_MEMBER_RULE_MODE_KEY: (
+        "enum",
+        "shadow",
+        "which rule marathons act on (role_audit_member_role_ids): on leaves everyone without "
+        "a Member role, or no longer in the server, out of BaF; test — the default — keeps the "
+        "earlier rule acting (a timed-role holder with no Member role is left out) and lists "
+        "who on would leave out (marathon.would_hold_out in the log); off leaves out nobody by "
+        "either rule. Pings and the role audit are not affected",
     ),
     MARATHON_HOST_HIGHLIGHTS_KEY: (
         "bool",
@@ -8848,8 +8850,8 @@ MARATHON_WORDS: dict[str, tuple[str, tuple[str, ...], str]] = {
         "not BaF (no {role} role)",
         ("role",),
         "what the site's People card and the Members page's Opted out list say about someone "
-        "a marathon would match who wears a timed role and none of marathon_member_role_ids. "
-        "It takes {role}, the first of those roles",
+        "a marathon would match who wears none of role_audit_member_role_ids, or who has left "
+        "the server. It takes {role}, the first of those roles",
     ),
     MARATHON_BAF_OVERRIDE_WORD_KEY: (
         "BaF (staff override)",
@@ -10676,6 +10678,7 @@ KEY_HELP.update({key: said for key, (_, _, said) in MARATHON_SETTINGS.items()})
 KEY_TYPES.update({key: "text" for key in MARATHON_WORDS})
 KEY_HELP.update({key: said for key, (_, _, said) in MARATHON_WORDS.items()})
 KEY_CHOICES[MARATHON_MODE_KEY] = MARATHON_MODES
+KEY_CHOICES[MARATHON_MEMBER_RULE_MODE_KEY] = MARATHON_MEMBER_RULE_MODES
 KEY_CHOICES[MARATHON_FEED_ACTION_KEY] = MARATHON_FEED_ACTIONS
 KEY_CHOICES[MARATHON_FEED_NOTICE_WHEN_KEY] = MARATHON_FEED_NOTICE_WHENS
 KEY_CHOICES[MARATHON_REMINDER_ON_MOVE_KEY] = MARATHON_REMINDER_ON_MOVES
@@ -12714,8 +12717,11 @@ ROLE_AUDIT_SETTINGS: dict[str, tuple[str, Any, str]] = {
     ROLE_AUDIT_MEMBER_ROLES_KEY: (
         "roles",
         [],
-        "the member role: a person wearing one of these is never on the role audit. Blank lists "
-        "nobody at all",
+        "the Member role, read everywhere Black Bloc asks who is a Member: a person wearing one "
+        "of these is never on the role audit, may pick ping roles while pings_member_only is on, "
+        "and is the only person a marathon counts as BaF (unless staff count them as BaF "
+        "anyway). Blank: the role audit lists nobody, pings_member_only refuses nobody and "
+        "marathons do not ask",
     ),
     ROLE_AUDIT_SKIP_ROLES_KEY: (
         "roles",

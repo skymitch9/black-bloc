@@ -1207,24 +1207,23 @@ async def test_a_role_holder_reads_not_baf_and_count_as_baf_anyway_moves_both_wa
     assert (await web_row(wf, web, "web.marathon.baf_override_cleared"))["member"] == SKY
 
 
-async def sky_on_a_timed_role(web, wf):
+async def sky_without_the_member_role(web, wf):
     from functools import partial
 
-    from black_bloc import timed_roles
     from black_bloc.cogs.content.marathon_announce import roles_changed
     from tests.api.conftest import WebRole
 
-    runner = WebRole(6200, "Runner", position=2)
-    web.guild.roles.append(runner)
-    wf.member(web.guild, SKY, name="sky").roles[:] = [runner]
-    wf.member(web.guild, 77, name="crew").roles.append(runner)
-    wf.member(web.guild, 78, name="plain")
-    await timed_roles.add(web.db, wf.GUILD_ID, 6200, "Runner")
-    web.store.on_change("marathon_member_role_ids", partial(roles_changed, web))
+    guest = WebRole(6200, "Guest", position=2)
+    web.guild.roles.append(guest)
+    web.guild.chunked = True
+    wf.member(web.guild, SKY, name="sky").roles[:] = [guest]
+    wf.member(web.guild, 77, name="crew")
+    web.store.on_change("role_audit_member_role_ids", partial(roles_changed, web))
+    web.store.on_change("marathon_member_rule_mode", partial(roles_changed, web))
 
 
-def holders_of(client):
-    found = client.get("/api/marathons/member-rule").json()["holders"]
+def rows_of(client):
+    found = client.get("/api/marathons/member-rule").json()["people"]
     return {one["username"]: one for one in found}
 
 
@@ -1233,7 +1232,7 @@ async def test_the_member_rule_preview_reads_while_off_and_the_rule_leaves_sky_o
 ):
     assert not client.get("/api/marathons/member-rule").is_success
     sign_in(client)
-    await sky_on_a_timed_role(web, wf)
+    await sky_without_the_member_role(web, wf)
     marathon_id = add(client).json()["id"]
     people = f"/api/marathons/{marathon_id}/people"
     assert person(client.get(people).json(), "Sky")[1]
@@ -1242,31 +1241,37 @@ async def test_the_member_rule_preview_reads_while_off_and_the_rule_leaves_sky_o
 
     assert off.status_code == 200, off.text
     found = off.json()
-    assert found["member_role_ids"] == [] and found["on"] is False
-    assert found["timed_role_ids"] == ["6200"]
-    rows = {one["username"]: one for one in found["holders"]}
-    assert set(rows) == {"sky", "crew"}
+    assert found["member_role_ids"] == [] and found["on"] is False and found["loaded"] is True
+    assert found["mode"] == "shadow"
+    rows = {one["username"]: one for one in found["people"]}
+    assert set(rows) == {"sky"}
     assert rows["sky"] | {"member_name": None} == {
         "user_id": str(SKY),
         "username": "sky",
         "member_name": None,
-        "timed_roles": ["Runner"],
+        "in_server": True,
         "has_member_role": False,
-        "has_role_named_member": False,
+        "matched": True,
+        "paired": False,
         "override": False,
         "left_out": False,
+        "held_now": False,
     }
-    assert rows["crew"]["has_role_named_member"] is True
 
     member = str(wf.PLAIN_ROLE_ID)
-    put = client.put("/api/settings/marathon_member_role_ids", json={"value": [member]})
+    put = client.put("/api/settings/role_audit_member_role_ids", json={"value": [member]})
 
     assert put.status_code == 200, put.text
     on = client.get("/api/marathons/member-rule").json()
-    rows = {one["username"]: one for one in on["holders"]}
-    assert on["on"] is True and on["member_role_ids"] == [member]
-    assert rows["sky"]["left_out"] is True and rows["crew"]["has_member_role"] is True
-    assert rows["crew"]["left_out"] is False
+    assert on["on"] is True and on["member_role_ids"] == [member] and on["mode"] == "shadow"
+    assert rows_of(client)["sky"]["left_out"] is True
+    assert person(client.get(people).json(), "Sky")[1]
+    assert "web.marathon.role_opted_out" not in [one for one, _ in await wf.web_rows_in(web.db)]
+
+    put = client.put("/api/settings/marathon_member_rule_mode", json={"value": "on"})
+
+    assert put.status_code == 200, put.text
+    assert client.get("/api/marathons/member-rule").json()["mode"] == "on"
     sky, baf = person(client.get(people).json(), "Sky")
     assert not baf and sky["baf_rule"]["said"] == "not BaF (no Member role)"
     assert sky["baf_rule"]["move"] == "set"
@@ -1276,8 +1281,33 @@ async def test_the_member_rule_preview_reads_while_off_and_the_rule_leaves_sky_o
 
     assert out.status_code == 200, out.text
     assert person(client.get(people).json(), "Sky")[1]
-    assert holders_of(client)["sky"]["override"] is True
-    assert holders_of(client)["sky"]["left_out"] is False
+    assert rows_of(client)["sky"]["override"] is True
+    assert rows_of(client)["sky"]["left_out"] is False
+
+
+async def test_a_leaver_held_on_a_run_can_be_counted_as_baf_and_a_stranger_cannot(
+    client, sign_in, web, cog, wf
+):
+    from black_bloc.cogs.content.marathon_announce import role_rematch
+
+    sign_in(client)
+    await sky_without_the_member_role(web, wf)
+    marathon_id = add(client).json()["id"]
+    people = f"/api/marathons/{marathon_id}/people"
+    client.put("/api/settings/role_audit_member_role_ids", json={"value": [str(wf.PLAIN_ROLE_ID)]})
+    client.put("/api/settings/marathon_member_rule_mode", json={"value": "on"})
+    web.guild.members.pop(SKY)
+    await role_rematch(web, web.guild)
+    sky, baf = person(client.get(people).json(), "Sky")
+    assert not baf and sky["baf_rule"]["move"] == "set"
+
+    out = client.post(f"/api/marathons/baf-override/{SKY}", json={"reason": "runs with us"})
+
+    assert out.status_code == 200, out.text
+    assert out.json()["override"] is True and person(client.get(people).json(), "Sky")[1]
+    stranger = client.post("/api/marathons/baf-override/4242", json={"reason": "r"})
+    assert stranger.status_code == 404 and stranger.json()["error"] == "not_a_member"
+    assert "4242" in stranger.json()["message"]
 
 
 async def test_the_except_preview_reads_while_off_and_the_except_role_keeps_sky_baf(

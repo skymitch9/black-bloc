@@ -7,7 +7,13 @@ from typing import Any
 from ... import marathon_announce as ma
 from ... import optouts
 from ...cogs.content.marathon import baf_overrides, list_marathons, not_ours_of
-from ...cogs.content.marathon_announce import baf_rule, override_reason, words
+from ...cogs.content.marathon_announce import (
+    baf_rule,
+    held_ids,
+    known_ids,
+    override_reason,
+    words,
+)
 from ...cogs.content.spotlight import channels_for
 from ...golive import ignored_by_role
 from ...marathon_channels import takes_marathons
@@ -38,8 +44,19 @@ def chip(source: str, said: Any = None, *, marathons: Any = (), rule: Any = None
 
 async def marathon_chips(bot: Any, guild: Any) -> list[tuple[int, dict[str, Any]]]:
     held = await not_ours_of(bot, guild)
+    matched, paired = await known_ids(bot, guild)
+    stored = await held_ids(bot, guild)
+    shown = ma.optout_holders(guild, bot.store) | matched | paired
+    if ma.acting_mode(bot.store, guild.id) != ma.RULE_ON:
+        shown |= set(held)
     found = []
-    for user_id in sorted(held):
+    members = {one: guild.get_member(one) for one in shown}
+    here = {
+        one
+        for one, member in members.items()
+        if member is not None and not getattr(member, "bot", False)
+    }
+    for user_id in sorted(one for one in here if held.holds(one, one in stored)):
         rule = baf_rule(bot, guild, held=user_id)
         found.append((user_id, chip(MARATHON_ROLE, rule["said"], rule=rule)))
     posts: dict[int, list[dict[str, Any]]] = {}

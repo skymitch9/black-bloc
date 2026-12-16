@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 import pytest_asyncio
 
+from black_bloc import optouts
 from black_bloc.api.auth import SESSION_COOKIE, SESSION_TTL_SECONDS, sign_session
 from black_bloc.api.server import SAME_ORIGIN, SAME_SITE_HEADER
 from black_bloc.bot import COGS
@@ -225,6 +226,7 @@ async def db(module_db, module_db_blank):
     if not worker_is_alive(module_db):
         pytest.fail("the module database's aiosqlite thread died: docs/info/ci-linux-hang.md")
     await put(module_db, module_db_blank)
+    vars(module_db).pop(optouts.CACHE_ATTR, None)
     yield module_db
     await settle(module_db)
 

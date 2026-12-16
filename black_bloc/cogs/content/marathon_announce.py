@@ -3,13 +3,17 @@ each run's own answer and who is written without an @."""
 
 from __future__ import annotations
 
+import json
+import logging
+from contextlib import nullcontext
 from typing import Any
 
 import discord
 
 from ... import marathon as mt
 from ... import marathon_announce as ma
-from ... import optouts, timed_roles
+from ... import membership, optouts
+from ... import spotlight as spot
 from ...actionlog import log_action
 from ...golive import now_iso
 from ...logkinds import VIA_DISCORD, VIA_WEBSITE, kind_via
@@ -65,6 +69,7 @@ from .marathon import (
     get_marathon,
     list_marathons,
     member_rule_timed,
+    pairings_of,
     run_by_id,
     runs_of,
     said_default,
@@ -72,6 +77,8 @@ from .marathon import (
     update_marathon,
     update_run,
 )
+
+log = logging.getLogger(__name__)
 
 LABEL_KEYS = {
     ma.IN: MARATHON_ANNOUNCE_BUTTON_RUN_IN_KEY,
@@ -111,6 +118,7 @@ NOT_A_MEMBER_CODE = "not_a_member"
 NEEDS_REASON_CODE = "reason_needed"
 REASON_MAX = 300
 CLEARED_BY_OPTOUT = "marathon.override_cleared_by_optout"
+WOULD_HOLD = "marathon.would_hold_out"
 
 
 def announces(bot: Any, guild_id: int, marathon: Any) -> bool:
@@ -500,36 +508,72 @@ def ours_and_held(rows: Any) -> tuple[set[int], set[int]]:
 async def role_rematch(
     bot: Any, guild: Any, *, actor: Any = None, via: str = VIA_DISCORD
 ) -> dict[str, list[int]]:
-    """Every marathon still ahead is matched again once who is not BaF changed; its public
-    posts follow the opt-out's own path — taken down when they name nobody, put back in place."""
+    """Every marathon still ahead is matched again once who is not BaF changed."""
     cog = cog_of(bot)
-    found: dict[str, list[int]] = {"out": [], "in": [], "marathons": []}
     if cog is None or not bot.db.is_connected:
-        return found
+        return {"out": [], "in": [], "marathons": []}
+    now = cog.clock()
+    ahead = [
+        listed
+        for listed in await list_marathons(bot.db, guild.id)
+        if listed["active"] and not mt.is_over(listed, now)
+    ]
+    found = await rule_rematch(bot, guild, ahead, actor=actor, via=via)
+    return {key: found[key] for key in ("out", "in", "marathons")}
+
+
+async def rule_rematch(
+    bot: Any,
+    guild: Any,
+    marathons: Any,
+    *,
+    actor: Any = None,
+    via: str = VIA_DISCORD,
+    read: bool = False,
+    locked: bool = False,
+) -> dict[str, Any]:
+    """The one follow-up of a rematch: whoever a rule now holds out or lets back has their public
+    posts follow the opt-out's own path, logged once. `locked`: the caller holds the marathon's
+    lock and syncs its runs; `read`: a schedule read, where only the rules' moves are followed.
+    In shadow it is main's: a read or a staff move only re-matches, the rest follows `ours`."""
+    cog = cog_of(bot)
+    locked = locked or read
+    as_main = ma.acting_mode(bot.store, guild.id) == ma.RULE_SHADOW
+    found: dict[str, Any] = {"out": [], "in": [], "marathons": [], "matched": 0}
     went_out: set[int] = set()
     came_in: set[int] = set()
-    now = cog.clock()
-    for listed in await list_marathons(bot.db, guild.id):
-        if not listed["active"] or mt.is_over(listed, now):
-            continue
-        async with cog.lock(listed["id"]):
+    for listed in marathons:
+        async with nullcontext() if locked else cog.lock(listed["id"]):
             fresh = await get_marathon(bot.db, guild.id, listed["id"])
             if fresh is None:
                 continue
             ours, held = ours_and_held(await runs_of(bot.db, fresh["id"]))
-            await cog.rematch(guild, fresh)
+            found["matched"] += await cog.rematch(guild, fresh)
+            if as_main and locked:
+                continue
             now_ours, now_held = ours_and_held(await runs_of(bot.db, fresh["id"]))
-            moved = ours ^ now_ours
-            if not moved and held == now_held:
+            moved = (ours ^ now_ours) if as_main else held ^ now_held
+            if ours == now_ours and held == now_held:
                 continue
             found["marathons"].append(int(fresh["id"]))
             went_out |= now_held - held
             came_in |= held - now_held
+            if moved and not read and not as_main:
+                moved |= ours ^ now_ours
             fresh = await get_marathon(bot.db, guild.id, fresh["id"])
-            await sync_runs(bot, guild, fresh, actor=actor)
+            if not locked:
+                await sync_runs(bot, guild, fresh, actor=actor)
             if moved:
-                await followed(cog, guild, fresh, moved, actor=actor, via=via)
-            await cog.sync_board(guild, fresh)
+                try:
+                    await followed(cog, guild, fresh, moved, actor=actor, via=via)
+                except Exception as exc:
+                    log.warning(
+                        "marathon: the rules' follow-up on marathon %s did not finish - %s",
+                        fresh["id"],
+                        spot.reason_of(exc),
+                    )
+            if not locked:
+                await cog.sync_board(guild, fresh)
     found["out"] = sorted(went_out)
     found["in"] = sorted(came_in)
     for out, members in ((True, went_out), (False, came_in)):
@@ -542,12 +586,63 @@ async def role_rematch(
             actor=actor,
             details={"members": sorted(members), "marathons": found["marathons"], "via": via},
         )
+    await noted(bot, guild)
     return found
 
 
+async def noted(bot: Any, guild: Any) -> None:
+    """`note_would_hold`, never in the way of whatever called it."""
+    try:
+        await note_would_hold(bot, guild)
+    except Exception as exc:
+        log.warning(
+            "marathon: the would-hold note for %s did not finish - %s",
+            guild.id,
+            spot.reason_of(exc),
+        )
+
+
+async def note_would_hold(bot: Any, guild: Any) -> None:
+    """In shadow, one log row each time the people the Member rule would hold out change."""
+    if ma.rule_mode(bot.store, guild.id) != ma.RULE_SHADOW:
+        return
+    if membership.roster(guild, bot.store).members is None:
+        return
+    state = await member_rule_state(bot, guild)
+    would = [one for one in state["people"] if one["left_out"]]
+    members = sorted(int(one["user_id"]) for one in would)
+    last = await last_would_hold(bot.db, guild.id)
+    if last == members or (last is None and not members):
+        return
+    await log_action(
+        bot,
+        guild,
+        "marathon.would_hold_out",
+        details={
+            "members": members,
+            "new": sorted(int(one["user_id"]) for one in would if not one["held_now"]),
+            "names": [one["member_name"] for one in would],
+        },
+    )
+
+
+async def last_would_hold(db: Any, guild_id: int) -> list[int] | None:
+    cur = await db.conn.execute(
+        "SELECT details FROM action_log WHERE guild_id = ? AND kind = ? ORDER BY id DESC LIMIT 1",
+        (int(guild_id), WOULD_HOLD),
+    )
+    row = await cur.fetchone()
+    if row is None:
+        return None
+    try:
+        return sorted(int(one) for one in json.loads(row["details"] or "{}").get("members") or ())
+    except (TypeError, ValueError, AttributeError):
+        return []
+
+
 async def roles_changed(bot: Any, guild_id: Any, key: str, value: Any, by: Any) -> None:
-    """marathon_optout_role_ids, marathon_member_role_ids or marathon_optout_except_role_ids was
-    changed."""
+    """marathon_optout_role_ids, marathon_optout_except_role_ids, the Member roles or
+    marathon_member_rule_mode were changed."""
     guild = bot.get_guild(int(guild_id))
     if guild is None:
         return
@@ -556,8 +651,8 @@ async def roles_changed(bot: Any, guild_id: Any, key: str, value: Any, by: Any) 
 
 
 async def member_roles_changed(bot: Any, before: Any, after: Any) -> None:
-    """A member's standing under marathon_optout_role_ids (less the except roles) or under the
-    member rule flipped."""
+    """A member's standing under marathon_optout_role_ids (less the except roles) or as a Member
+    flipped."""
     guild = getattr(after, "guild", None)
     if guild is None or getattr(after, "bot", False) or not bot.db.is_connected:
         return
@@ -569,30 +664,85 @@ async def member_roles_changed(bot: Any, before: Any, after: Any) -> None:
         await member_rule_flipped(bot, guild, before, after)
         return
     if int(after.id) in await baf_overrides(bot.db):
-        gained = (ma.worn(after) - ma.worn(before)) & wanted
+        gained = (membership.worn(after) - membership.worn(before)) & wanted
         if not now or not gained or not await clear_by_optout(bot, guild, after):
             return
     await role_rematch(bot, guild, via=VIA_DISCORD)
 
 
 async def member_rule_flipped(bot: Any, guild: Any, before: Any, after: Any) -> None:
-    members = ma.member_roles(guild, bot.store)
-    if not members or ma.worn(before) == ma.worn(after):
+    """Their standing under the acting rule flipped; nothing for someone staff count as BaF
+    anyway. In shadow a Member-role move alone only notes the would-be list."""
+    mode = ma.acting_mode(bot.store, guild.id)
+    roles = membership.role_ids(bot.store, guild.id)
+    if mode is None or membership.worn(before) == membership.worn(after):
         return
-    timed = await member_rule_timed(bot, guild)
-    if ma.left_by_member_rule(before, members, timed) == ma.left_by_member_rule(
-        after, members, timed
-    ):
+    member_moved = membership.is_member(before, roles) != membership.is_member(after, roles)
+    if mode == ma.RULE_SHADOW:
+        timed = await member_rule_timed(bot, guild)
+        if ma.left_by_member_rule(before, roles, timed) == ma.left_by_member_rule(
+            after, roles, timed
+        ):
+            if member_moved:
+                await noted(bot, guild)
+            return
+    elif not member_moved:
         return
     if int(after.id) in await baf_overrides(bot.db):
+        if mode == ma.RULE_SHADOW and member_moved:
+            await noted(bot, guild)
         return
     await role_rematch(bot, guild, via=VIA_DISCORD)
 
 
 async def timed_list_changed(bot: Any, guild: Any, *, actor: Any = None, via: str) -> None:
-    """The timed list gained or lost a role; only the member rule reads it."""
-    if ma.member_roles(guild, bot.store):
+    """The timed list gained or lost a role; only the shadow rule reads it."""
+    if ma.acting_mode(bot.store, guild.id) == ma.RULE_SHADOW:
         await role_rematch(bot, guild, actor=actor, via=via)
+
+
+async def member_left(bot: Any, member: Any) -> None:
+    """A Member left the server: they are not BaF any more."""
+    guild = getattr(member, "guild", None)
+    if guild is None or getattr(member, "bot", False) or not bot.db.is_connected:
+        return
+    mode = ma.acting_mode(bot.store, guild.id)
+    if mode is None or not membership.is_member(member, membership.role_ids(bot.store, guild.id)):
+        return
+    if int(member.id) in await baf_overrides(bot.db):
+        return
+    if mode == ma.RULE_SHADOW:
+        await noted(bot, guild)
+        return
+    await role_rematch(bot, guild, via=VIA_DISCORD)
+
+
+async def members_loaded(bot: Any, guilds: Any = None) -> None:
+    """At ready, and at the first tick that finds a guild's member list loaded: with the mode on
+    the Member rule is applied to everyone; in shadow the would-be list is noted."""
+    cog = cog_of(bot)
+    waiting = getattr(cog, "member_rule_waiting", set())
+    for guild in list(getattr(bot, "guilds", None) or () if guilds is None else guilds):
+        mode = ma.acting_mode(bot.store, guild.id)
+        if mode is None:
+            waiting.discard(int(guild.id))
+            continue
+        if not membership.loaded(guild):
+            waiting.add(int(guild.id))
+            continue
+        waiting.discard(int(guild.id))
+        try:
+            if mode == ma.RULE_SHADOW:
+                await noted(bot, guild)
+            else:
+                await role_rematch(bot, guild, via=VIA_DISCORD)
+        except Exception as exc:
+            log.warning(
+                "marathon member rule: the ready rematch of %s failed - %s: %s",
+                guild.id,
+                type(exc).__name__,
+                exc,
+            )
 
 
 async def clear_by_optout(bot: Any, guild: Any, member: Any) -> bool:
@@ -660,9 +810,9 @@ def baf_rule(
 
 
 def held_said(bot: Any, guild: Any, member: Any, role: Any) -> str:
-    """The opt-out role's reason wins; the member rule's only for someone it alone left out."""
-    members = ma.member_roles(guild, bot.store)
-    if role is None and member is not None and members:
+    """The opt-out role's reason wins; otherwise not a Member, or no longer in the server."""
+    members = membership.role_list(bot.store, guild.id)
+    if role is None and members:
         named = guild.get_role(members[0]) if hasattr(guild, "get_role") else None
         return words(
             bot, guild.id, MARATHON_NOT_BAF_MEMBER_WORD_KEY, role=getattr(named, "name", "")
@@ -675,41 +825,72 @@ def override_reason(bot: Any, guild: Any, row: Any) -> str:
     return reason or words(bot, guild.id, MARATHON_BAF_OVERRIDE_NO_REASON_KEY)
 
 
-MEMBER_ROLE_NAME = "member"
+async def known_ids(
+    bot: Any, guild: Any, *, active_only: bool = True
+) -> tuple[set[int], set[int]]:
+    """(matched, paired): who a marathon's runs name and who a pairing names."""
+    paired = {int(row["user_id"]) for row in await pairings_of(bot.db, guild.id)}
+    return (await matched_ids(bot, guild, active_only=active_only), paired)
+
+
+async def matched_ids(bot: Any, guild: Any, *, active_only: bool = True) -> set[int]:
+    """Every real person on a run of a marathon, matched or held out; active ones by default."""
+    found: set[int] = set()
+    for listed in await list_marathons(bot.db, guild.id):
+        if active_only and not listed["active"]:
+            continue
+        for row in await runs_of(bot.db, listed["id"]):
+            for person in mt.people_of(row):
+                for one in (person.get("user_id"), person.get(mt.NOT_OURS_ID)):
+                    if one and not mt.is_generic(one):
+                        found.add(int(one))
+    return found
+
+
+async def held_ids(bot: Any, guild: Any) -> set[int]:
+    """Everyone a run of an active marathon holds out today."""
+    found: set[int] = set()
+    for listed in await list_marathons(bot.db, guild.id):
+        if listed["active"]:
+            found |= ours_and_held(await runs_of(bot.db, listed["id"]))[1]
+    return found
 
 
 async def member_rule_state(bot: Any, guild: Any) -> dict[str, Any]:
-    """Every timed-role holder and what the member rule does to them, read even while it is off."""
-    members = ma.member_roles(guild, bot.store)
-    timed = await timed_roles.role_ids(bot.db, guild.id)
+    """Everyone a marathon matched or pairs, and everyone staff count as BaF anyway, against the
+    Member rule; read even while it is off."""
+    roster = membership.roster(guild, bot.store)
     overrides = await baf_overrides(bot.db)
-    names = {int(getattr(role, "id", 0) or 0): str(role.name) for role in guild.roles or ()}
-    named = {one for one, name in names.items() if name.strip().lower() == MEMBER_ROLE_NAME}
-    holders = []
-    for member in ma.members_of(guild):
-        held = ma.worn(member) & set(timed)
-        if getattr(member, "bot", False) or not held:
+    matched, paired = await known_ids(bot, guild)
+    held = await held_ids(bot, guild)
+    loaded = membership.loaded(guild)
+    people = []
+    for member_id in sorted(matched | paired | set(overrides)):
+        member = guild.get_member(member_id)
+        if getattr(member, "bot", False):
             continue
-        member_id = int(member.id)
-        holders.append(
+        standing = roster.standing(member_id)
+        people.append(
             {
                 "user_id": str(member_id),
-                "username": str(getattr(member, "name", "") or ""),
+                "username": str(getattr(member, "name", "") or "") or None,
                 "member_name": display_name(guild, member_id, str(member_id)),
-                "timed_roles": [names.get(one, str(one)) for one in timed if one in held],
-                "has_member_role": bool(ma.worn(member) & set(members)),
-                "has_role_named_member": bool(ma.worn(member) & named),
+                "in_server": True if member is not None else (False if loaded else None),
+                "has_member_role": membership.is_member(member, roster.roles),
+                "matched": member_id in matched,
+                "paired": member_id in paired,
                 "override": member_id in overrides,
-                "left_out": ma.left_by_member_rule(member, members, timed)
-                and member_id not in overrides,
+                "left_out": standing is False and member_id not in overrides,
+                "held_now": member_id in held,
             }
         )
-    holders.sort(key=lambda one: (one["member_name"].lower(), one["user_id"]))
+    people.sort(key=lambda one: (one["member_name"].lower(), one["user_id"]))
     return {
-        "member_role_ids": [str(one) for one in members],
-        "on": bool(members),
-        "timed_role_ids": [str(one) for one in timed],
-        "holders": holders,
+        "member_role_ids": [str(one) for one in membership.role_list(bot.store, guild.id)],
+        "on": roster.on,
+        "mode": ma.rule_mode(bot.store, guild.id),
+        "loaded": loaded,
+        "people": people,
     }
 
 
@@ -719,8 +900,8 @@ async def optout_except_state(bot: Any, guild: Any) -> dict[str, Any]:
     excepted = ma.except_roles(guild, bot.store)
     overrides = await baf_overrides(bot.db)
     holders = []
-    for member in ma.members_of(guild):
-        held = ma.worn(member)
+    for member in membership.everyone(guild):
+        held = membership.worn(member)
         if getattr(member, "bot", False) or not held & wanted:
             continue
         member_id = int(member.id)
@@ -770,7 +951,9 @@ async def set_baf_override(
     are matched again at once. Counting someone in needs a reason."""
     member_id = int(user_id)
     member = guild.get_member(member_id)
-    if on and member is None:
+    if on and member is None and member_id not in set().union(
+        *await known_ids(bot, guild, active_only=False)
+    ):
         return refusal(NOT_A_MEMBER.format(given=member_id), NOT_A_MEMBER_CODE, 404)
     why = str(reason or "").strip()[:REASON_MAX]
     was = member_id in await baf_overrides(bot.db)
@@ -832,13 +1015,20 @@ __all__ = [
     "override_reason",
     "ours_and_held",
     "held_said",
+    "known_ids",
+    "member_left",
     "member_roles_changed",
+    "members_loaded",
     "member_rule_flipped",
+    "timed_list_changed",
     "member_rule_state",
     "optout_except_state",
-    "timed_list_changed",
+    "held_ids",
+    "note_would_hold",
+    "noted",
     "role_rematch",
     "roles_changed",
+    "rule_rematch",
     "set_baf_override",
     "announces",
     "anyone_announced",
