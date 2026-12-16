@@ -2290,3 +2290,366 @@ async def test_marking_a_baf_name_runs_the_rules_follow_up(bot, cog, mode):
     else:
         assert await sky_is_ours(bot, marathon) and the_world(bot) == world
         assert not [one for one in await kinds(bot.db) if "role_opted" in one]
+
+
+# --- shadow is main's timed rule, person by person (member-role-universal, round three) -------
+
+GUEST = 77
+RAID_ROLE = 6500
+RAID_R = (RAID_ROLE, "Raid")
+MODES = ["shadow", "on"]
+
+
+async def every_run(bot):
+    found = []
+    for listed in await cogmod.list_marathons(bot.db, GUILD):
+        found.extend(dict(one) for one in await cogmod.runs_of(bot.db, listed["id"]))
+    return found
+
+
+async def footprint(bot):
+    marathons = [dict(one) for one in await cogmod.list_marathons(bot.db, GUILD)]
+    return the_world(bot), await every_run(bot), marathons
+
+
+@pytest.fixture
+def noted_only(bot, monkeypatch):
+    """Every would-be note leaves every post, run and marathon exactly as it found them."""
+    real = announce.note_would_hold
+    calls = []
+
+    async def checked(bot, guild):
+        before = await footprint(bot)
+        await real(bot, guild)
+        assert await footprint(bot) == before
+        calls.append(guild.id)
+
+    monkeypatch.setattr(announce, "note_would_hold", checked)
+    return calls
+
+
+async def standing(bot):
+    found = {}
+    for row in await every_run(bot):
+        for one in mt.people_of(row):
+            spot = (row["game"], one["name"], one["part"])
+            if one.get(mt.NOT_OURS_ID):
+                found[spot] = ("held", int(one[mt.NOT_OURS_ID]))
+            elif one.get("user_id") and not mt.is_generic(one["user_id"]):
+                found[spot] = ("baf", int(one["user_id"]))
+    return found
+
+
+def wears(member, role_ids):
+    return bool({int(role.id) for role in member.roles} & set(role_ids))
+
+
+async def main_holds(bot, user_id):
+    """main's rule written out: an opt-out role not excused, or a timed role and no Member role,
+    for someone in the server staff do not count in."""
+    from black_bloc import timed_roles
+
+    member = bot.guild.get_member(user_id)
+    if member is None or user_id in await announce.baf_overrides(bot.db):
+        return False
+    optout = bot.store.get(GUILD, OPTOUT_KEY) or []
+    excused = bot.store.get(GUILD, EXCEPT_KEY) or []
+    if wears(member, optout) and not wears(member, excused):
+        return True
+    members = bot.store.get(GUILD, MEMBER_KEY) or []
+    timed = await timed_roles.role_ids(bot.db, GUILD)
+    return bool(members) and wears(member, timed) and not wears(member, members)
+
+
+async def on_holds(bot, user_id):
+    """The new rule written out: not a Member, or gone, unless staff count them in."""
+    member = bot.guild.get_member(user_id)
+    if user_id in await announce.baf_overrides(bot.db):
+        return False
+    if member is None:
+        return True
+    optout = bot.store.get(GUILD, OPTOUT_KEY) or []
+    excused = bot.store.get(GUILD, EXCEPT_KEY) or []
+    if wears(member, optout) and not wears(member, excused):
+        return True
+    return not wears(member, bot.store.get(GUILD, MEMBER_KEY) or [])
+
+
+async def agrees(bot, mode):
+    rule = main_holds if mode == "shadow" else on_holds
+    found = await standing(bot)
+    wanted = {
+        spot: ("held" if await rule(bot, user_id) else "baf", user_id)
+        for spot, (_was, user_id) in found.items()
+    }
+    assert found == wanted
+    return found
+
+
+async def held_first(bot, cog, mode, *roles):
+    """The Member rule acted with the mode on, then the mode under test took over."""
+    from functools import partial
+
+    marathon, post = await member_rule_ready(bot, cog, *roles)
+    bot.store.on_change(RULE_MODE_KEY, partial(announce.roles_changed, bot))
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
+    await bot.store.set(GUILD, RULE_MODE_KEY, mode)
+    await agrees(bot, mode)
+    return marathon, post
+
+
+def sky_spot(found):
+    (one,) = [value for spot, value in found.items() if spot[0] == "Super Metroid"]
+    return one
+
+
+def shows(post, held):
+    return ("took down" in post.content) is held
+
+
+@pytest.mark.parametrize("mode", MODES)
+async def test_main_rule_first_boot_with_a_due_read_changes_nobody(bot, cog, noted_only, mode):
+    marathon, post = await held_first(bot, cog, mode, RUNNER_R)
+    await cog.tick_once()
+    world = the_world(bot)
+    rows = len(await kinds(bot.db))
+    await read_due(bot, cog, marathon)
+    bot.guilds = [bot.guild]
+
+    await cog.on_ready()
+
+    assert sky_spot(await agrees(bot, mode)) == ("held", SKY)
+    assert the_world(bot) == world and shows(post, True)
+    new = (await kinds(bot.db))[rows:]
+    assert "marathon.fetched" in new and not [one for one in new if "role_opted" in one]
+    assert noted_only
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("roles", [(RUNNER_R,), ()])
+async def test_main_rule_a_new_run_naming_a_held_person(bot, cog, noted_only, mode, roles):
+    from tests.cogs.content.test_marathon import SCHEDULE
+
+    marathon, post = await held_first(bot, cog, mode, *roles)
+    cog.client.runs_given = [
+        *SCHEDULE,
+        a_run(9, 600, game="Brand New Game", people=(SKY_RUNS,)),
+    ]
+    await read_due(bot, cog, marathon)
+
+    await cog.tick_once()
+
+    found = await agrees(bot, mode)
+    added = found[("Brand New Game", "Sky", "runner")]
+    assert added == (("held" if roles or mode == "on" else "baf"), SKY)
+    assert shows(post, added[0] == "held")
+
+
+@pytest.mark.parametrize("mode", MODES)
+async def test_main_rule_a_pairing_removed_and_made_again(bot, cog, noted_only, mode):
+    from black_bloc.cogs.content.marathon import unpair_runner
+
+    marathon, post = await held_first(bot, cog, "on", MEMBER_R)
+    wear(bot, sky_wearing(MEMBER_R), Holder(GUEST, [TIMED_ROLE], "Guest"))
+    await pair_runner(bot, bot.guild, FakeActor(), marathon, "Sky", GUEST)
+    assert sky_spot(await agrees(bot, "on")) == ("held", GUEST)
+    (pairing,) = await cogmod.pairings_of(bot.db, GUILD)
+    await unpair_runner(bot, bot.guild, FakeActor(), marathon, pairing)
+    assert sky_spot(await agrees(bot, "on")) == ("baf", SKY)
+    await bot.store.set(GUILD, RULE_MODE_KEY, mode)
+
+    await pair_runner(bot, bot.guild, FakeActor(), await fresh(bot, marathon), "Sky", GUEST)
+
+    assert sky_spot(await agrees(bot, mode)) == ("held", GUEST)
+    assert shows(post, True)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("roles", [(RUNNER_R,), (MEMBER_R,), ()])
+async def test_main_rule_a_fresh_match_through_hotfix_and_the_runs_import(
+    bot, cog, noted_only, mode, roles
+):
+    from datetime import date
+
+    from black_bloc import baf_runs
+    from black_bloc.cogs.content.marathon_feeds import people_on_blocks
+    from black_bloc.marathon_hotfix import Block
+    from black_bloc.marathon_sources import Person
+
+    await held_first(bot, cog, mode, *roles)
+    await bot.store.set(GUILD, "marathon_hotfix_track_people", True)
+    day = date(2027, 1, 5)
+    block = Block("Show", "show", day, day, (a_run(9, 600, game="Fresh", people=(SKY_RUNS,)),))
+    wanted = await (main_holds if mode == "shadow" else on_holds)(bot, SKY)
+
+    (hotfix,) = (await people_on_blocks(bot, bot.guild, [block]))[block.ref]
+    (imported,) = (await baf_runs._matcher(bot, bot.guild))([Person(*SKY_RUNS)])
+
+    for person in (hotfix, imported):
+        assert (person["user_id"] is None) is wanted
+        assert (person.get(mt.NOT_OURS_ID) == SKY) is wanted
+
+
+@pytest.mark.parametrize("mode", MODES)
+async def test_main_rule_the_first_read_of_a_new_marathon(bot, cog, noted_only, mode):
+    from black_bloc import timed_roles
+    from tests.cogs.content.test_marathon_public import ready
+
+    bot.guild.roles = [SimpleNamespace(id=one, name=name) for one, name in (MEMBER_R, RUNNER_R)]
+    await timed_roles.add(bot.db, GUILD, TIMED_ROLE, "Runner")
+    wear(bot, sky_wearing(RUNNER_R))
+    await bot.store.set(GUILD, RULE_MODE_KEY, mode)
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
+
+    await ready(bot, cog)
+
+    assert sky_spot(await agrees(bot, mode)) == ("held", SKY)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("person", [("Sky!", "skyruns", "runner"), ("Sky", "skyruns", "host")])
+async def test_main_rule_a_respelled_name_or_a_changed_part(bot, cog, noted_only, mode, person):
+    from tests.cogs.content.test_marathon import SCHEDULE
+
+    marathon, post = await held_first(bot, cog, mode, RUNNER_R)
+    await bot.store.set(GUILD, "marathon_match_hosts", True)
+    cog.client.runs_given = [
+        a_run(3, 30, game="Super Metroid", people=(person,)) if one is SCHEDULE[2] else one
+        for one in SCHEDULE
+    ]
+    await read_due(bot, cog, marathon)
+
+    await cog.tick_once()
+
+    found = await agrees(bot, mode)
+    assert found[("Super Metroid", person[0], person[2])] == ("held", SKY)
+
+
+@pytest.mark.parametrize("mode", MODES)
+async def test_main_rule_the_timed_list_and_a_timed_role_move(bot, cog, noted_only, mode):
+    from black_bloc import timed_roles
+
+    marathon, post = await held_first(bot, cog, mode, RAID_R)
+    in_shadow = mode == "shadow"
+    assert sky_spot(await agrees(bot, mode))[0] == ("baf" if in_shadow else "held")
+
+    await timed_roles.add(bot.db, GUILD, RAID_ROLE, "Raid")
+    await announce.timed_list_changed(bot, bot.guild, via="discord")
+    assert sky_spot(await agrees(bot, mode))[0] == "held" and shows(post, True)
+
+    await timed_roles.remove(bot.db, GUILD, RAID_ROLE)
+    await announce.timed_list_changed(bot, bot.guild, via="discord")
+    assert sky_spot(await agrees(bot, mode))[0] == ("baf" if in_shadow else "held")
+    assert shows(post, not in_shadow)
+
+    bare, timed = sky_wearing(), sky_wearing(RUNNER_R)
+    wear(bot, timed)
+    await cog.on_member_update(bare, timed)
+    assert sky_spot(await agrees(bot, mode))[0] == "held" and shows(post, True)
+
+    wear(bot, bare)
+    await cog.on_member_update(timed, bare)
+    assert sky_spot(await agrees(bot, mode))[0] == ("baf" if in_shadow else "held")
+    assert shows(post, not in_shadow)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("roles", [(RUNNER_R,), ()])
+async def test_main_rule_a_member_role_gained_and_lost(bot, cog, noted_only, mode, roles):
+    marathon, post = await held_first(bot, cog, mode, *roles)
+    was = sky_spot(await agrees(bot, mode))[0]
+    without, member = sky_wearing(*roles), sky_wearing(*roles, MEMBER_R)
+
+    wear(bot, member)
+    await cog.on_member_update(without, member)
+    assert sky_spot(await agrees(bot, mode))[0] == "baf" and shows(post, False)
+
+    wear(bot, without)
+    await cog.on_member_update(member, without)
+    assert sky_spot(await agrees(bot, mode))[0] == was and shows(post, was == "held")
+
+
+@pytest.mark.parametrize("mode", MODES)
+async def test_main_rule_an_override_set_then_cleared(bot, cog, noted_only, mode):
+    marathon, post = await held_first(bot, cog, mode, RUNNER_R)
+
+    await announce.set_baf_override(bot, bot.guild, FakeActor(), SKY, True, reason="r")
+    assert sky_spot(await agrees(bot, mode)) == ("baf", SKY) and shows(post, False)
+
+    await announce.set_baf_override(bot, bot.guild, FakeActor(), SKY, False)
+    assert sky_spot(await agrees(bot, mode)) == ("held", SKY) and shows(post, True)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("roles", [(RUNNER_R,), ()])
+async def test_main_rule_an_opt_out_holder_dropping_the_opt_out_role(
+    bot, cog, noted_only, mode, roles
+):
+    marathon, post = await held_first(bot, cog, mode, STAFF_R, *roles)
+    await bot.store.set(GUILD, OPTOUT_KEY, [STAFF_ROLE])
+    assert sky_spot(await agrees(bot, mode))[0] == "held"
+    before, after = sky_wearing(STAFF_R, *roles), sky_wearing(*roles)
+
+    wear(bot, after)
+    await cog.on_member_update(before, after)
+
+    held = bool(roles) or mode == "on"
+    assert sky_spot(await agrees(bot, mode))[0] == ("held" if held else "baf")
+    assert shows(post, held)
+
+
+@pytest.mark.parametrize("mode", MODES)
+async def test_main_rule_a_paired_person_who_left(bot, cog, noted_only, mode):
+    marathon, post = await held_first(bot, cog, mode, MEMBER_R)
+    paired = Holder(GUEST, [MEMBER_ROLE], "Paired")
+    wear(bot, sky_wearing(MEMBER_R), paired)
+    await pair_runner(bot, bot.guild, FakeActor(), marathon, "Sky", GUEST)
+    assert sky_spot(await agrees(bot, mode)) == ("baf", GUEST)
+
+    wear(bot, sky_wearing(MEMBER_R))
+    await cog.on_member_remove(paired)
+    await read_due(bot, cog, marathon)
+    await cog.tick_once()
+
+    left = sky_spot(await agrees(bot, mode))
+    assert left == (("baf" if mode == "shadow" else "held"), GUEST)
+    assert shows(post, mode == "on")
+
+
+@pytest.mark.parametrize("mode", MODES)
+async def test_main_rule_an_unloaded_member_list_changes_nobody(bot, cog, noted_only, mode):
+    marathon, post = await held_first(bot, cog, mode, RUNNER_R)
+    await cog.tick_once()
+    before = await standing(bot)
+    world = the_world(bot)
+    bot.guild.members = [one for one in bot.guild.members if one.id != SKY]
+    bot.guild.chunked = False
+    await read_due(bot, cog, marathon)
+    bot.guilds = [bot.guild]
+
+    await cog.on_ready()
+
+    assert await standing(bot) == before and the_world(bot) == world
+    assert sky_spot(before) == ("held", SKY)
+
+
+async def test_a_read_completes_when_the_rules_follow_up_raises(bot, cog, monkeypatch):
+    marathon, post = await member_rule_ready(bot, cog)
+    bot.guild.chunked = False
+    await bot.store.set(GUILD, MEMBER_KEY, [MEMBER_ROLE])
+    assert await sky_is_ours(bot, marathon)
+    fetched = (await kinds(bot.db)).count("marathon.fetched")
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("discord went away")
+
+    monkeypatch.setattr(announce, "followed", broken)
+    bot.guild.chunked = True
+    await read_due(bot, cog, marathon)
+
+    await cog.tick_once()
+
+    assert (await kinds(bot.db)).count("marathon.fetched") == fetched + 1
+    assert not await sky_is_ours(bot, marathon)
+    assert (await details_of(bot.db, "marathon.role_opted_out"))["members"] == [SKY]
+    assert (await fresh(bot, marathon))["last_fetch_ok"] == 1
