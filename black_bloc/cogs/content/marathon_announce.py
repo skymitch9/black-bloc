@@ -543,12 +543,13 @@ async def rule_rematch(
             ours, held = ours_and_held(await runs_of(bot.db, fresh["id"]))
             found["matched"] += await cog.rematch(guild, fresh)
             now_ours, now_held = ours_and_held(await runs_of(bot.db, fresh["id"]))
-            moved = held ^ now_held
+            out, back = (now_held - held) & ours, held - now_held
+            moved = out | back
             if ours == now_ours and not moved:
                 continue
             found["marathons"].append(int(fresh["id"]))
-            went_out |= now_held - held
-            came_in |= held - now_held
+            went_out |= out
+            came_in |= back
             fresh = await get_marathon(bot.db, guild.id, fresh["id"])
             if not read:
                 await sync_runs(bot, guild, fresh, actor=actor)
