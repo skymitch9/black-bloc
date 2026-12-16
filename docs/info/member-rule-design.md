@@ -4,7 +4,8 @@
 > branch `member-role-universal` (off `main` `ab16f23f`) by the hermetic suite and the mock check. ⚠️ **NOT checked:**
 > the live server, the live database, Discord, a browser. Secret NAMES only.
 > **State: 🔨 BUILT on branch `member-role-universal`, NOT merged, NOT deployed.** It replaces the 2026-11-24 timed-role
-> rule (kept below, struck, under *Superseded*).
+> rule (kept below, struck, under *Superseded*). The review's four fixes (2026-12-16) are in: the rule ships in
+> **shadow**, a key nobody wears cannot tell, one follow-up for both rematch paths, and staff can count a leaver in.
 
 ## The ask, verbatim (owner, Wed 2026-12-16)
 
@@ -18,7 +19,8 @@ one place in the future"* — then *"someone has to have a member role to count 
 |---|---|
 | The Member role list | ONE key, `role_audit_member_role_ids` (`membership.KEY`). `marathon_member_role_ids` is retired. |
 | "Is this person a Member" | `black_bloc/membership.py`: `role_list` / `role_ids` (the key), `is_member(member, roles)`, `loaded(guild)`, `roster(guild, store)` → `Roster.standing(user_id)` = True (a Member, or the key is blank) · False (not a Member, or not in a loaded server) · None (cannot tell: member list not loaded). |
-| Readers | marathons (`marathon_announce.not_ours`), `pings_members` (`pings_member_only`), the role audit (`role_audit.skip_reason`, `role_audit_act.rule_for` / `refused`, `role_audit_rules`, `api/tools/role_audit.refusal_now`). |
+| Whether marathons act on it | `marathon_member_rule_mode`: `off` · `shadow` (**default**) · `on`. Read only by `marathon_announce.acting_roster` → `not_ours`. Pings and the role audit never read it. |
+| Readers | marathons (`marathon_announce.not_ours`, while the mode is `on`), `pings_members` (`pings_member_only`), the role audit (`role_audit.skip_reason`, `role_audit_act.rule_for` / `refused`, `role_audit_rules`, `api/tools/role_audit.refusal_now`). |
 
 **Why that key:** it already had seven readers (pings, the audit, the API) against the marathon key's two, and it is
 the one the role audit's seed had already filled from the marathon key on 2026-11-29 — keeping it means pings and the
@@ -33,12 +35,14 @@ blank or missing canonical key takes the marathon key's roles; the marathon key'
 
 | Who | BaF in marathons? |
 |---|---|
+| `marathon_member_rule_mode` is `off` or `shadow` | the rule holds NOBODY (shadow only lists who it would hold — below) |
 | Member key blank | the rule is OFF — nobody is left out by it (never "everyone") |
+| Member key set, but no human wears any of its roles (a deleted or mistyped role id, or a role nobody has) | **unchanged** — treated like an unloaded list, logged once as a warning (`membership.roster`) |
 | in the server, wears a Member role | yes, unless an opt-out role (not excused) leaves them out |
 | in the server, wears no Member role (timed role or not) | **no** |
 | matched or paired but no longer in the server (member list loaded) | **no** |
 | member list NOT loaded (`guild.chunked` false, or `guild.unavailable`) | **unchanged**: whoever was stored held stays held, whoever was BaF stays BaF |
-| has a `marathon_baf_overrides` row (*Count as BaF anyway*) | yes — staff final say wins over everything |
+| has a `marathon_baf_overrides` row (*Count as BaF anyway*) | yes — staff final say wins over everything, someone who has left included (the route accepts a leaver a run or a pairing names; a stranger's id is refused, `not_a_member`) |
 | a generic BaF name (`marathon_baf_names`, stand-in id `-row_id`) | yes — no member needed |
 
 It lives in the ONE computation: `marathon_announce.not_ours` returns a `NotOurs` — a frozenset of the people in the
@@ -54,34 +58,63 @@ The opt-out role and its excuse (`marathon_optout_except_role_ids`) are applied 
 (checklist 54). The words: an opt-out holder reads `marathon_not_baf_role_word`; anyone else held (not a Member, or
 gone) reads `marathon_not_baf_member_word`, `{role}` = the first Member role in stored order.
 
+## The mode — off, shadow, on (review fix 1)
+
+The live server already has the Member key set, so the rule as first built would have taken posts down at the first
+ready after deploy with nobody having seen the list. The house rule for enforcement changes is off → shadow → on, so:
+
+| Mode | What happens in marathons |
+|---|---|
+| `off` | The Member rule does nothing. The opt-out role and its excuse apply as before. |
+| `shadow` (default) | Nothing changes for anyone: no standing, no post edited, taken down or unpinned, no event, no reminder. `GET /api/marathons/member-rule` lists who **would** be left out (`left_out`, plus `mode`), and the log gets one `marathon.would_hold_out` row (`members`, `names`) each time that list changes — the last row is the memory, so a restart does not repeat it. |
+| `on` | The rule as described above. |
+
+Changing the mode goes through the same path as a key change (`roles_changed` → `role_rematch`, with its
+`role_opted_out` / `role_opted_in` rows). To `on`: the rule is applied. To `off` or `shadow`: everyone held only by
+the Member rule is let back and their posts follow; anyone an opt-out role holds stays held.
+
+⚠️ **First boot after deploy, in shadow:** the ready rematch runs (the key is set), so any hold stored by the RETIRED
+timed rule (same `not_ours_id` / `not_ours = "role"` marks) that the opt-out role does not explain is let back, posts
+restored, one `marathon.role_opted_in` row — the same as flipping to shadow. Not measured live (nobody read the live
+runs for timed-rule holds). See the report of the review-fix build.
+
 ## Re-match
+
+All rematches the rules cause go through ONE follow-up, `cogs/content/marathon_announce.rule_rematch`: before/after
+`ours_and_held`, `followed()` on exactly `held ^ now_held` (so a read cannot put back a highlight staff took down by
+hand for someone the rules did not move), the `role_opted_out` / `role_opted_in` row, and, in shadow, the would-hold
+row. `role_rematch` (every marathon ahead) and a schedule read's `apply()` (one marathon, already locked) both call it.
 
 | Change | What runs |
 |---|---|
 | the Member key set or cleared (site or `/settings`) | `store.on_change(membership.KEY)` → `roles_changed` → `role_rematch` |
+| `marathon_member_rule_mode` changed | `store.on_change` → `roles_changed` → `role_rematch` |
+| a schedule read (tick or *Read now*) | `apply` → `rule_rematch(read=True)` — a hold or release found here is followed and logged like any other |
 | a person puts on or takes off a Member role | `on_member_update` → `member_roles_changed` → `member_rule_flipped` → `role_rematch`; nothing when their Member standing did not flip, nothing for someone with an override |
 | a Member leaves the server | `on_member_remove` → `member_left` → `role_rematch` (not for someone with an override; a non-Member leaving changes nothing) |
-| the bot is ready (boot, deploy, reconnect) | `on_ready` → `members_loaded` → `role_rematch` for every guild whose key is set and whose member list is loaded — this is what applies the rule on deploy, with the public posts following |
+| the bot is ready (boot, deploy, reconnect) | `on_ready` → `members_loaded` → `role_rematch` for every guild whose key is set and whose member list is loaded — this is what applies the rule on deploy, with the public posts following. A guild whose list is NOT loaded yet (discord.py can send ready after a chunk timeout) is remembered (`cog.member_rule_waiting`) and the first tick that finds it loaded runs the same `members_loaded` |
 | a schedule read while the member list is not loaded | `_merged_people` carries each stored `not_ours_id` (`carried`), so the read's rematch keeps every stored answer |
 | a role joins or leaves the timed list | nothing any more (the timed list is not read by marathons) |
 
 ## The preview — `GET /api/marathons/member-rule`
 
-Read even while the key is blank: `member_role_ids` (stored order), `on`, `loaded`, and `people` — everyone a run of an
+Read even while the key is blank: `member_role_ids` (stored order), `on`, `mode`, `loaded`, and `people` — everyone a run of an
 active marathon matched or holds out, everyone a pairing names, and everyone staff count as BaF anyway — each with
 `user_id`, `username` (null when not in the server), `member_name`, `in_server` (null while the list is not loaded),
-`has_member_role`, `matched`, `paired`, `override`, `left_out`. There is no site page for it; the conductor reads it
+`has_member_role`, `matched`, `paired`, `override`, `left_out` — whether the rule leaves them out with the mode `on`,
+so in shadow it is "would be left out". There is no site page for it; the conductor reads it
 with the operator token.
 
 ## Known edges (not fixed)
 
-- A leaver cannot be given *Count as BaF anyway*: the override route refuses someone not in the server
-  (`NOT_A_MEMBER`, 404 in words). Staff unpair them, or count the schedule name as BaF with no member.
+- Pairing, unpairing and marking a BaF name rematch through `cogs/content/marathon.rematched`, not `rule_rematch`: a
+  Member-rule hold or release those cause changes the runner post at once but the highlight only follows at the next
+  rule change, and is not logged as `role_opted_*`. Not part of the review's four fixes.
 - Hotfix tracking and the runs import match fresh schedule people with no stored answer, so with the member list not
   loaded they treat a non-Member as BaF for that read (the old behaviour), never the reverse.
 - People held out by this rule reuse the `marathon.role_opted_out` / `role_opted_in` log kinds and `not_ours = "role"`.
-- A deleted Member role left in the key makes nobody a Member until staff fix the key (no `on_guild_role_delete`
-  prunes `roles` keys anywhere).
+- A deleted Member role left in the key is not pruned (no `on_guild_role_delete` prunes `roles` keys anywhere). Since
+  review fix 2 that is harmless while another listed role is worn; if none is, the rule cannot tell and removes nobody.
 - A paired or linked BOT that wears no Member role is held out (`Roster` counts a bot wearing a Member role as a
   Member; `non_members` never lists bots).
 - Every Member-role gain or loss, and every Member leaving, runs a full `role_rematch` of every active marathon.
