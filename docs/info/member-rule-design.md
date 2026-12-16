@@ -187,8 +187,8 @@ with the operator token.
 - With the mode `on`, every Member-role gain or loss, and every Member leaving, runs a full `role_rematch` of every
   active marathon.
 - After schema 116 a rollback to v290 finds no `marathon_member_role_ids` row, so its timed rule holds nobody: v290 is
-  no longer a rollback target. v291 is (it reads the one key; `on`/`off` mean the same there). Read from the code,
-  NOT drilled.
+  no longer a rollback target. v291 is (it reads the one key; a STORED `on`/`off` means the same there, but a guild
+  with no stored mode, or a restored `shadow` row, is back in v291's `shadow`). Read from the code, NOT drilled.
 - The settings audit reads rows raw, so a past change of the mode to `shadow` still shows as `shadow` there (history);
   the value itself reads as `on`.
 
